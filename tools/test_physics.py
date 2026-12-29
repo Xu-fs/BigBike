@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+GODOT = os.environ.get('GODOT', 'godot')
 
 
 def run(folder, name, fps=60):
     log = folder / f'{name}{fps}.log'
-    cmd = [os.environ.get('GODOT', 'godot'), '--path', ROOT / 'native', '--log-file', log,
+    cmd = [GODOT, '--path', ROOT / 'native', '--log-file', log,
            '--fixed-fps', str(fps), '--quit-after', '80000', '--script', f'res://tests/{name}.gd']
     if name == 'rates' and os.environ.get('BB_DRAW') == '1':
         cmd += ['--disable-vsync', '--resolution', '480x270']
@@ -56,6 +57,9 @@ def compare(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as work:
+        # course_modules instantiates the HUD. Export builds import only their staging copy.
+        subprocess.run([GODOT, '--headless', '--path', ROOT / 'native', '--import',
+                        '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules'):
             run(Path(work), test)
         compare(Path(work))

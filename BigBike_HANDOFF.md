@@ -52,3 +52,11 @@ git diff --stat origin/main...fork/refactor/course-modules
 - `godot-gdscript-patterns` 用于扩展关卡资源和骑行组件。
 - `godot-multiplayer`、`systematic-debugging` 用于排查联机时序、重连和复位问题。
 - `level-design`、`physics-tuning` 用于首关路线和跳台调校。部分技能示例使用较新的 Godot API，按 4.5.1 核对。
+
+## 上游复核补记 · PR #1
+
+[PR #1](https://github.com/p1ggy929/BigBike/pull/1) 以 V0.4 提交 `a20f43d` 为基线。上文的提交、PR 状态和待测项是贡献者交接时的记录。接手时请先核对 PR 合并结果和对应提交的 [Windows CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+
+- 全新检出时，`course_modules` 会通过主场景加载 HUD 的 `wordmark.svg`。打包脚本只在临时副本中导入资源。现由 `tools/test_physics.py` 在测试前自动导入源码工程，设置好 `GODOT` 后可直接运行。
+- 在 macOS 上从无导入缓存的源码运行，13 项测试及 30、60、144 FPS 回放通过。同机 ENet 双进程通过四组房主与腿位组合，两位房主分别完成一次全程，每次仅结算一次。
+- 下一次实机验证请使用同一提交和构建号的 Windows 与 macOS 客户端，互换房主，核对断线恢复、湿地刹停和完赛结算。跨平台双机及公网仍待实测。
