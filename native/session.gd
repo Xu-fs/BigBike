@@ -12,6 +12,8 @@ var seats: Array[int] = [0, 0] # 0 = unassigned, 1 = left, 2 = right
 var ready_flags: Array[bool] = [false, false]
 const RideControls = preload("res://ride/ride_controls.gd")
 const Partner = preload("res://ride/practice_partner.gd")
+const Drill = preload("res://ride/practice_drill.gd")
+var drill := Drill.new()
 var practice := false
 var _paused_velocity := Vector3.ZERO
 var _paused_spin := Vector3.ZERO
@@ -112,6 +114,7 @@ func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
 
 func _reset_room() -> void:
 	practice = false
+	drill = Drill.new()
 	paused = false
 	reserve_until = 0
 	local_down = false
@@ -183,11 +186,18 @@ func repeat_practice() -> void:
 		return
 	var side := seats[0]
 	var level := assist
+	var selection := drill.mode
 	_reset_room()
 	assist = level
+	drill.mode = selection
 	practice = true
 	state = State.LOBBY
 	act("seat", side)
+
+func cycle_drill(direction: int) -> void:
+	if practice and state == State.LOBBY and not paused:
+		drill.mode = posmod(drill.mode + direction, Drill.TITLES.size())
+		changed.emit()
 
 func host() -> void:
 	if state != State.HOME:
@@ -300,7 +310,10 @@ func act(action: String, value := 0) -> void:
 		return
 	if state == State.RUNNING:
 		if action in Inputs.ACTIONS and not run.finished:
-			_send_input(action,value)
+			if action == "lean" and practice and drill.mode == Drill.TURN and assist == 2:
+				drill.lean_held = value == 1
+			else:
+				_send_input(action,value)
 		return
 	outgoing += 1
 	if server:
@@ -454,6 +467,7 @@ func _pause() -> void:
 		_restore.rpc_id(guest,snapshot())
 
 func _clear_controls() -> void:
+	drill.release_keys()
 	local_down = false
 	local_seq = 0
 	streams = [Inputs.new(),Inputs.new()]
@@ -489,6 +503,8 @@ func spawn(cause: String) -> void:
 		bike.free()
 	attempt += 1
 	streams = [Inputs.new(), Inputs.new()]
+	if practice:
+		drill.prepare(run, seats[0]-1)
 	var distance := run.begin_attempt(cause)
 	received.fill(-1)
 	controls = RideControls.new()
@@ -506,6 +522,8 @@ func snapshot() -> Dictionary:
 		"wheel_rate":f.speed/bike.cfg.radius, "down":pressed.duplicate(),"count":strokes,"last":last_side,
 		"ack":[streams[0].applied,streams[1].applied], "attempt":attempt, "tick":bike.frames})
 	run.write_frame(f, -bike.position.z)
+	if practice:
+		f.streak = bike.crank.streak
 	return f
 
 func _physics_process(_dt: float) -> void:
@@ -530,13 +548,21 @@ func _physics_process(_dt: float) -> void:
 	var old_cp := run.checkpoint
 	var old_attempt := attempt
 	if attempt > 0:
+		if practice and drill.mode == Drill.TURN and assist == 2:
+			var lean := drill.assisted_lean(sample, layout, seats[0]-1)
+			if lean != streams[0].keys[Inputs.ACTIONS.find("lean")]:
+				_send_input("lean", lean)
 		for i in 2:
 			if practice and i == 1:
 				# Read the human's brake/reset after consuming this tick's local events.
 				Partner.queue_actions(sample, seats[1]-1, layout, streams[1], Time.get_ticks_msec(),
-					bike.brakes[seats[0]-1], run.votes[0] > 0)
+					bike.brakes[seats[0]-1], run.votes[0] > 0, drill.mode == Drill.STOP)
 			streams[i].drain(Time.get_ticks_msec(),bike.frames,_scheduled.bind(i))
 		var cause := run.advance(bike)
+		if practice and drill.mode != Drill.FULL and cause.is_empty():
+			drill.advance(run, bike, seats[0]-1)
+			if not drill.result.is_empty():
+				run.finished = true
 		if not cause.is_empty():
 			spawn(cause)
 			_publish()

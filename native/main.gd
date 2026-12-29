@@ -127,7 +127,7 @@ func _process(delta: float) -> void:
 		return
 	var weight := 1.0 if seen_attempt != frame.attempt else 1.0-exp(-28*delta)
 	seen_attempt = frame.attempt
-	$Trail.show_gate(frame.gate)
+	$Trail.show_gate(-1 if room.practice and room.drill.mode == Room.Drill.RELAY else frame.gate)
 	$Rider.position = $Rider.position.lerp(frame.position,weight)
 	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
 	$Rider.rotation.y = lerp_angle($Rider.rotation.y, frame.heading, weight)

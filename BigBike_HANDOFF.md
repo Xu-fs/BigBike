@@ -2,13 +2,26 @@
 
 2026-12-30 · Godot 4.5.1 Standard · Windows / macOS · 协议 4
 
-## 当前进度 · 0.4.0-06 单人练习
+## 当前进度 · 0.4.0-07 专项练习
+
+基础单人模式已在 `ccc2aae` 交付，[Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52589536231) 通过。本次继续使用松岭训练场和原有物理。进入「单人练习」后在项目两侧点箭头，默认全程，也可以直接选择轮踩接力、单圈压弯、湿地刹停、跳台落地。项目开始前可换腿和切换辅助档。按 R 从专项起点重新计时。详见[操作说明](native/README.md#四项专项练习)。
+
+- [PracticeDrill](native/ride/practice_drill.gd) 负责专项起点、计时、提示与通过标准。门序、腾空和落地由 CourseRun 认定。专项结束通过 `drill.passed` 区分成败，不能只看 `sample.done`。计时按 60 Hz 物理步计算，暂停和恢复倒计时不计入。
+- 单圈入门档仅在玩家按住自己一侧的转向键时调节转角，标准档及关闭档仍由玩家自行点按。湿地项目由玩家决定制动时机，跳台要求玩家本人下压与释放。专项不会进入双人会话，不改变联机消息或存档。
+- [专项回归](native/tests/practice.gd) 覆盖左右腿、选项循环、复位、暂停锁定、辅助与标准压弯、放弃刹车及未下压时判负。联机脚本额外用真实菜单和空格完成接力，再次练习后返回首页建房。
+- 下一项可分别记录各专项的首次完成、用时和个人最佳。应按赛道、腿位和辅助档隔离，并保留玩家的双人存档。实机手柄、两台实体电脑跨平台互联和公网尚待验证。
+
+复测时设置 GODOT，运行 `python3 tools/test_physics.py`、`tools/build.sh 0.4.0-07 Release both` 和 `python3 tools/test_lan.py --app builds/0.4.0-07/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish`。Windows 使用对应的 PowerShell 脚本和 exe。
+
+macOS 14 项回归、帧率回放和 Release 四组联机组合通过，两次互换房主均仅结算一次。专项 14 组正反例通过，另用每 200 毫秒采样一次的模拟键盘输入验证两个腿位的 8 组专项均可完成，未做真人难度评估。日志在本机 `builds/practice-02/`。双平台压缩包已验证，Windows 原生运行结果见[本提交对应的 CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+
+## 0.4.0-06 单人练习
 
 [PR #1](https://github.com/p1ggy929/BigBike/pull/1) 已合并到 `27e074e`，[基线 Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52580279038) 通过。后续开发先按 [AGENTS.md](AGENTS.md) 核查 PR 和远端。玩法、构建命令和操作见[原生客户端说明](native/README.md)。
 
 - 首页可直接和 AI 练习，选择左右腿、低速辅助档，倒计时后进入松岭。支持共同制动、复位、失焦或 Esc 暂停、恢复和完赛换腿。练习保留单一物理实例，不开端口，不写联机存档。
 - [Session](native/session.gd) 在离线模式下保持 `guest == 0`。[PracticePartner](native/ride/practice_partner.gd) 从快照和玩家制动、复位意图生成第二路普通输入，经 Inputs 与 RideControls 进入车体。原 tests/pilot.gd 的路线算法迁至 [RidingLine](native/ride/riding_line.gd)，供 AI 和回放共用。改路线时同时检查 [ParkLayout](native/levels/park_layout.gd) 和门序判定。
-- 下一步建议针对真实玩家练习压弯的难点，加入按赛段重复练习与按键时机引导。当前的理想输入回放无法证明新手能独立过弯。跨平台实体双机、手柄实机和公网尚未验证。暂不进入 V0.5。
+- 当前的理想输入回放无法证明新手能独立过弯。跨平台实体双机、手柄实机和公网尚未验证。暂不进入 V0.5。
 
 ### 复测
 

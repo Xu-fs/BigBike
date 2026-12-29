@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Room = preload("res://session.gd")
+const Drill = preload("res://ride/practice_drill.gd")
 const ORANGE := Color("ff712d")
 const WHITE := Color("f5faf7")
 const GREY := Color("aec4c5")
@@ -102,6 +103,30 @@ func _join() -> void:
 	address.release_focus()
 	room.join(address.text.strip_edges())
 
+func _practice_menu(side: int) -> void:
+	var n := room.drill.mode
+	if room.paused:
+		_label("已暂停    ·    " + Drill.TITLES[n], 210, 23)
+		_label("保留当前位置与选腿，继续后倒数三秒", 266, 16, GREY)
+	else:
+		_button("‹", 203, room.cycle_drill.bind(-1), false, 44, 55)
+		_button("›", 203, room.cycle_drill.bind(1), false, 319, 55)
+		var title := _label("%02d    %s" % [n+1, Drill.TITLES[n]], 214, 21, WHITE, 100)
+		title.size.x = 218
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_label(Drill.TASKS[n], 266, 15, GREY)
+	var level: String = ["关闭","标准","入门"][room.assist]
+	_label("辅助 · " + level + ("" if room.paused else "   B 切换"), 296, 15, ORANGE)
+	_label("左脚先踩，换脚时松开空格" if room.paused else "选择你控制的一侧，AI 负责另一侧", 325, 17)
+	for s in [1, 2]:
+		var btn := _button(("我 · " if side == s else "AI · ") + ROLE[s], 360,
+			room.act.bind("seat", s), side == s, 44 + (s-1)*171, 159)
+		btn.disabled = room.paused and side != s
+		if side == s:
+			btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
+	_label("空格 踩踏    %s 压弯    S 制动    W 下压" % ("A" if side == 1 else "D"), 434, 16, GREY)
+	_button("继续练习" if room.paused else "开始练习    →", 489, room.act.bind("ready", 1), true)
+
 func refresh() -> void:
 	if running and room.state == Room.State.RUNNING:
 		return
@@ -143,23 +168,11 @@ func refresh() -> void:
 	var other := room.seats[1-me]
 	if room.state == Room.State.LOBBY:
 		if room.practice:
-			_label("练习已暂停" if room.paused else "和 AI 一起骑", 222, 24)
-			_label("左脚起步，轮到你时按住空格，换脚松开", 264, 16, GREY)
-		else:
-			_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.guest else "      1 / 2"), 222, 24)
+			_practice_menu(side)
+			return
+		_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.guest else "      1 / 2"), 222, 24)
 		var mode: String = ["关闭","标准","入门"][room.assist]
 		_label("辅助 · "+mode+("   B 切换" if room.server and not room.paused else ""),291,15,ORANGE)
-		if room.practice:
-			_label("已保留当前位置与选腿" if room.paused else "选择你控制的一侧，AI 负责另一侧", 321, 17)
-			for s in [1, 2]:
-				var btn := _button(("我 · " if side == s else "AI · ") + ROLE[s], 360,
-					room.act.bind("seat", s), side == s, 44 + (s-1)*171, 159)
-				btn.disabled = room.paused and side != s
-				if side == s:
-					btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
-			_label("用 %s 压弯    S 合力刹车    W 下压" % ("A" if side == 1 else "D"), 434, 16, GREY)
-			_button("继续练习" if room.paused else "开始练习    →", 489, room.act.bind("ready", 1), true)
-			return
 		if room.server:
 			var ips := _label("房间 IP    " + ("  /  ".join(ip_list) if ip_list else "请检查网络"), 264, 15, GREY)
 			ips.size = Vector2(334, 32)
@@ -184,7 +197,7 @@ func refresh() -> void:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label(("AI 控制" if room.practice else "队友控制") + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
-		_label("即将进入八字训练场", 468, 19)
+		_label(Drill.TITLES[room.drill.mode] + "    ·    左脚先踩" if room.practice else "即将进入八字训练场", 468, 19)
 
 func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 	var item := ColorRect.new()
@@ -199,7 +212,8 @@ func _dashboard() -> void:
 	var side := room.seats[room.local_index()]
 	_bar(Vector2(28,26),Vector2(557,112),Color("0a1c23eb"))
 	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
-	_label(room.layout.title + "     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
+	var title: String = Drill.TITLES[room.drill.mode] if room.practice else room.layout.title
+	_label(title + "     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
 	stats = _label("",62,24,WHITE,52)
 	route = _label("",99,17,GREY,52)
 	meter = _bar(Vector2(28,138),Vector2(0,5),ORANGE)
@@ -233,6 +247,8 @@ func _process(_delta: float) -> void:
 	if room.practice:
 		replay.visible = f.done
 		net_status.text = "单人练习    我 %s · 有效 %d 次      AI %s · 有效 %d 次" % [key, f.valid[leg], "踩踏" if f.down[1] else "松开", f.valid[1-leg]]
+		if f.done:
+			net_status.text = "练习结束    ·    我的有效踩踏 %d 次    ·    AI 有效踩踏 %d 次" % [f.valid[leg], f.valid[1-leg]]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := Guide.section(room.layout, f.gate, m, f.wet_stop)
@@ -242,6 +258,18 @@ func _process(_delta: float) -> void:
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if room.practice:
 		controls.text = "%s 压弯    空格 踩踏    S 制动    W 下压    R 复位    Esc 暂停    H 提示" % ("A" if leg==0 else "D")
+		if room.drill.mode != Drill.FULL:
+			var elapsed := room.drill.ticks / 60.0
+			var prompt := room.drill.guidance(f, room.layout, leg, room.assist == 2) if hints else "专项练习"
+			route.text = "%s    ·    %.1f 秒" % [prompt, elapsed]
+			meter.size.x = 557 * room.drill.progress(f, room.layout)
+			minimap.visible = hints and room.drill.mode == Drill.TURN
+			if f.done:
+				cue.text = ("专项完成" if room.drill.passed else "再试一次") + "    ·    %.2f 秒" % elapsed
+				feedback.text = room.drill.result
+				controls.text = "点击「再练一次」可以重新选择项目和腿位"
+				route.text = "本轮有效踩踏 %d 次    ·    跌落 %d 次" % [f.valid[leg], f.falls]
+				return
 	if f.done:
 		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
 		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
@@ -271,3 +299,5 @@ func _process(_delta: float) -> void:
 			tip = "继续练习" if f.reason == "resume" else "已回到检查点"
 	cue.text = tip if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
 	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]
+	if room.practice and room.drill.mode != Drill.FULL:
+		feedback.text = (f.result[leg] if hints else "提示关闭") + "    ·    转把 %+.0f°    倾角 %+.0f°" % [rad_to_deg(f.steer), rad_to_deg(f.roll)]

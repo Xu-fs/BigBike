@@ -22,11 +22,11 @@ static func steer(f: Dictionary, layout: Layout) -> float:
 	var error := wrapf(atan2(-diff.x,-diff.z)-f.heading,-PI,PI)
 	return clampf(atan2(2*1.22*sin(error),maxf(1.5,diff.length())),-0.36,0.36)
 
-static func command(f: Dictionary, side: int, layout: Layout) -> Dictionary:
+static func command(f: Dictionary, side: int, layout: Layout, lead_stop := true) -> Dictionary:
 	var m: float = -f.position.z
 	var desired := steer(f, layout)
 	var lean: bool = desired-f.steer > 0.012 if side==0 else f.steer-desired > 0.012
-	var brake: bool = f.gate==layout.gate_count and m > layout.wet_start + 3 and m < layout.wet_end - 1 and not f.wet_stop
+	var brake: bool = lead_stop and f.gate==layout.gate_count and m > layout.wet_start + 3 and m < layout.wet_end - 1 and not f.wet_stop
 	var speed := 4.2 if f.gate < layout.gate_count else (6.0 if m < layout.wet_start + 2 else 9.5)
 	var pedal: bool = not brake and f.leg==side and (f.active==side or f.speed<speed)
 	return {"lean":int(lean),"brake":int(brake),"pedal":1000 if pedal else 0,

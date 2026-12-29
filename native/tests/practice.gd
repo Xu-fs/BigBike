@@ -2,6 +2,7 @@ extends SceneTree
 
 const Room = preload("res://session.gd")
 const Line = preload("res://ride/riding_line.gd")
+const Drill = Room.Drill
 var failed := false
 
 func _initialize() -> void:
@@ -69,6 +70,11 @@ func run() -> void:
 		check(not room.bike and room.sample.is_empty() and room.run.gate == 0, "clean practice run")
 		room.leave()
 		check(not room.practice and not room.server and room.seats == [0,0], "clean exit")
+		for mode in [Drill.RELAY, Drill.TURN, Drill.STOP, Drill.JUMP]:
+			await exercise(room, side, mode, true)
+		for mode in [Drill.STOP, Drill.JUMP]:
+			await exercise(room, side, mode, false)
+		await exercise(room, side, Drill.TURN, true, 1)
 	quit(int(failed))
 
 func ride(room: Room, side: int) -> void:
@@ -92,3 +98,49 @@ func ride(room: Room, side: int) -> void:
 	room.act("reset", 1)
 	await physics_frame
 	check(room.settlements == 1 and room.bike.freeze, "one settlement")
+
+func exercise(room: Room, side: int, mode: int, correct: bool, assist := 2) -> void:
+	room.start_practice()
+	room.cycle_drill(-1)
+	check(room.drill.mode == Drill.JUMP, "wrap selector")
+	room.cycle_drill(1)
+	for i in mode:
+		room.cycle_drill(1)
+	room.act("seat", side+1)
+	room.act("assist", assist)
+	launch(room)
+	var cp: int = [0, 0, side, 2, 3][mode]
+	check(room.run.checkpoint == cp and room.sample.meters == room.layout.spawn_distance(cp), "drill spawn")
+	room.act("reset", 1)
+	await physics_frame
+	check(room.run.checkpoint == cp and room.drill.ticks == 0, "retry drill")
+	var prior := {}
+	for tick in 2400:
+		var f := room.sample
+		if f.done or f.attempt > 3:
+			break
+		if tick == 20:
+			room.pause_practice()
+			room.cycle_drill(1)
+			check(room.drill.mode == mode, "pause locks drill")
+			# Keep this run continuous for the line replay, including held input changes.
+			launch(room)
+			prior.clear()
+		var cmd := Line.command(f, side, room.layout, correct)
+		if mode == Drill.TURN and assist == 2:
+			cmd.lean = 1
+		if not correct:
+			cmd.crouch = 0
+		for action in cmd:
+			if prior.get(action, 0) != cmd[action]:
+				room.act(action, cmd[action])
+		prior = cmd
+		await physics_frame
+	print("drill=",mode," leg=",side," expected=",correct," result=",room.drill.result,
+		" ticks=",room.drill.ticks," m=",room.sample.meters," gate=",room.run.gate)
+	check(room.sample.done and room.drill.passed == correct and room.settlements == 1, "drill result")
+	check(not room.drill.result.is_empty(), "actionable result")
+	room.repeat_practice()
+	check(room.drill.mode == mode and room.drill.result.is_empty(), "retry selection")
+	room.leave()
+	check(room.drill.mode == Drill.FULL, "new practice defaults to full course")

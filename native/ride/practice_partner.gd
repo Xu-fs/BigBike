@@ -5,8 +5,9 @@ const Layout = preload("res://levels/park_layout.gd")
 const Inputs = preload("res://net/inputs.gd")
 
 static func queue_actions(frame: Dictionary, side: int, layout: Layout, stream: Inputs,
-		now: int, braking: bool, reset_requested: bool) -> void:
-	var actions := Line.command(frame, side, layout)
+		now: int, braking: bool, reset_requested: bool, follow_brake: bool) -> void:
+	# In the stopping drill the learner chooses the braking point.
+	var actions := Line.command(frame, side, layout, not follow_brake)
 	if braking:
 		actions.brake = 1
 		actions.pedal = 0

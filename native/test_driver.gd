@@ -140,6 +140,7 @@ func _process(_delta: float) -> void:
 	elif driving:
 		ride()
 	var state := JSON.stringify({
+		"drill":room.drill.mode, "passed":room.drill.passed,
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
 		"paused":room.paused, "local":room.local_down, "settled":room.settlements,
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),
