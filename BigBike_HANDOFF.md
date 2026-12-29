@@ -2,12 +2,31 @@
 
 2026-12-30 · Godot 4.5.1 Standard · Windows / macOS · 协议 4
 
-## 当前进度 · 0.4.0-08 练习计时与个人纪录
+## 当前进度 · 0.4.0-09 键盘与手柄
+
+- 方向键或 Tab 在菜单切换焦点，Enter 或手柄 A 确认。详见[输入对照表](native/README.md#键盘与手柄)。联机骑行中，键盘 Esc 或手柄 Start 需在三秒内按两次才退出，不会暂停队友。练习仍可直接暂停。
+- [LocalInput](native/ride/local_input.gd) 按动作合并键盘及各设备的按住状态，使用最大力度避免同一脚重复计力。左摇杆只影响自己的腿，松开和按下采用不同阈值。断开设备仅释放该设备的键。房主仍通过同一组输入计算骑行。
+- [菜单导航](native/menu_navigation.gd) 负责按位置选择可用控件，地址框保留光标键和回车提交功能。[输入回放](native/tests/desktop_input.gd) 从主场景注入 Godot 键盘和手柄事件，涵盖菜单、换腿、扳机力度、键盘与手柄混用、设备断开、复位与暂停。设备断开用信号处理函数模拟，未连接实体手柄。
+- 当前限制包括联机 IP 仍需键盘或粘贴、真实跨平台双机及公网未测。下一项建议强化正式骑行的过弯引导，让两名玩家都能在弯前认清自己何时压弯或让队友接手，保留 H 关闭提示，不改变车辆物理。暂不进入 V0.5。
+
+在仓库根目录设置 GODOT 后执行以下命令，Windows 命令见[构建说明](native/README.md#桌面构建)。
+
+```sh
+python3 tools/test_physics.py
+tools/build.sh 0.4.0-09 Release both
+python3 tools/test_lan.py --app builds/0.4.0-09/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish
+```
+
+本轮 macOS 16 项回归、多帧率回放、Release 四组联机、双向完赛和二次确认退出通过。双端压缩包已核对源码摘要及完整性。日志在本机 `builds/controls-01/`。Windows 原生结果按提交核对 [CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+
+## 0.4.0-08 练习计时与个人纪录
+
+提交 `1ac7574` 的 [Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52592221810) 已通过，含中文输出修复与练习纪录测试。
 
 - 在 [PracticeRecords](native/ride/practice_records.gd) 中按赛道配置、项目、腿位和辅助档保存首次、上次、最佳成绩与通过次数。四条进度线表示四个专项的完成情况。使用物理步数比较，界面显示到百分之一秒。全程复位保留累计时间，单项复位重新计时。
 - 本地成绩写入 `user://practice-v1.json`，先写临时文件再替换。文件损坏或遇到未知版本会保留原文件并提示。只有成功完成练习才会写入，失败、取消和正式联机不写练习纪录。并行启动多个游戏实例时，保存前会重读文件，但没有同时写入锁。
 - [读写回归](native/tests/practice_records.gd) 使用测试工具提供的临时目录。运行 `python3 tools/test_physics.py` 验证读写、文件损坏、比较与隔离。使用 `tools/build.sh 0.4.0-08 Release both` 构建，运行 `python3 tools/test_lan.py --app builds/0.4.0-08/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish`。Windows 的命令差异见[原生说明](native/README.md)。
-- 后续建议优先完善键盘与手柄的菜单导航、暂停和骑行操作，补齐手柄目前只能踩踏的限制。实机手柄、实体跨平台双机及公网仍需验证。保留两名玩家分别控制左右腿的核心机制，暂不进入 V0.5。
+- 实机手柄、实体跨平台双机及公网仍需验证。保留两名玩家分别控制左右腿的核心机制，暂不进入 V0.5。
 
 ### 验证记录
 

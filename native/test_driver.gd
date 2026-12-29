@@ -93,6 +93,9 @@ func _process(_delta: float) -> void:
 				for i in 10:
 					room._critical.rpc_id(room.guest,room.event_id,"finish",room.sample)
 			"brake": key_event(KEY_S, cmd[1] == "1")
+			"escape":
+				key_event(KEY_ESCAPE, true)
+				key_event(KEY_ESCAPE, false)
 			"reset":
 				key_event(KEY_R,true)
 				key_event(KEY_R,false)

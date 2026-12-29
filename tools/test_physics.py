@@ -23,6 +23,8 @@ def run(folder, name, fps=60):
     data = log.read_text(encoding='utf-8', errors='replace')
     if result.returncode or 'ERROR:' in data or 'FAIL ' in data:
         raise RuntimeError(data[-2400:])
+    if name == 'desktop_input' and 'desktop input checks finished' not in data:
+        raise RuntimeError('Input replay did not reach its final check')
     if name == 'network':
         rows = (folder / 'contact.csv').read_text().splitlines()
         assert len(rows)==61 and all(row.split(',')[9]=='0' for row in rows[1:])
@@ -63,6 +65,6 @@ if __name__ == '__main__':
         # course_modules instantiates the HUD. Export builds import only their staging copy.
         subprocess.run([GODOT, '--headless', '--path', ROOT / 'native', '--import',
                         '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
-        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules', 'practice', 'practice_records'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules', 'practice', 'practice_records', 'desktop_input'):
             run(Path(work), test)
         compare(Path(work))

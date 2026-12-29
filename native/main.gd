@@ -8,8 +8,7 @@ const Layout = preload("res://levels/park_layout.gd")
 var chase := preload("res://chase.gd").new()
 var yaw := 1.03
 var debug_contacts := false
-var trigger := 0
-var keyboard := false
+var local_input := preload("res://ride/local_input.gd").new()
 var seen_attempt := 0
 var riding := false
 var distance := 3.52
@@ -29,6 +28,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.setup(room)
 	room.changed.connect(_on_state)
+	Input.joy_connection_changed.connect(_on_pad_changed)
 	_update_camera()
 	print("BIGBIKE scene ready | ", Engine.get_version_info().string, " | ", OS.get_name(), " | ", Room.Info.BUILD, " t_ms=", Time.get_ticks_msec())
 	if "--bb-test" in OS.get_cmdline_user_args():
@@ -41,6 +41,22 @@ func _ready() -> void:
 		var path := OS.get_environment("BB_CAPTURE")
 		print("capture ", get_viewport().get_texture().get_image().save_png(path))
 		get_tree().quit()
+
+func _on_pad_changed(id: int, connected: bool) -> void:
+	if not connected:
+		local_input.disconnect_pad(id, room.act)
+		if Input.get_connected_joypads().is_empty():
+			$HUD.show_pad(false)
+
+func _input(event: InputEvent) -> void:
+	if not is_node_ready():
+		return
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.3):
+		$HUD.show_pad(true)
+	elif event is InputEventKey and event.pressed:
+		$HUD.show_pad(false)
+	if $HUD.navigate(event):
+		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo and event.pressed:
@@ -55,26 +71,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			$HUD.hints = not $HUD.hints
 		if event.keycode == KEY_F3:
 			debug_contacts = not debug_contacts
+	if event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_START:
+				if room.practice:
+					room.pause_practice()
+					return
+			JOY_BUTTON_X: $HUD.hints = not $HUD.hints
 	if room.state == Room.State.RUNNING:
-		if event is InputEventKey and not event.echo:
-			if event.keycode == KEY_R and event.pressed:
-				room.act("reset", 1)
-			if event.keycode == KEY_W:
-				room.act("crouch", int(event.pressed))
-		if event is InputEventKey and event.keycode == KEY_S and not event.echo:
-			room.act("brake", int(event.pressed))
-		var turn_key := KEY_A if room.seats[room.local_index()] == 1 else KEY_D
-		if event is InputEventKey and event.keycode == turn_key and not event.echo:
-			room.act("lean", int(event.pressed))
-		if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
-			keyboard = event.pressed
-			room.act("pedal", 1000 if keyboard else trigger)
-		elif event is InputEventJoypadMotion and event.axis == JOY_AXIS_TRIGGER_RIGHT:
-			var amount := roundi(clampf(event.axis_value,0,1)*20) * 50
-			amount = amount if amount >= 100 else 0
-			if amount != trigger:
-				trigger = amount
-				room.act("pedal", 1000 if keyboard else trigger)
+		local_input.input(event, room.seats[room.local_index()], room.act)
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT):
 		yaw -= event.relative.x * 0.006
 		elevation = clampf(elevation + event.relative.y * 0.005, 0.03, 0.91)
@@ -95,18 +100,15 @@ func _update_camera() -> void:
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		keyboard = false
-		trigger = 0
+		local_input.clear()
 
 func _on_state() -> void:
 	if seen_attempt != room.attempt:
-		keyboard = false
-		trigger = 0
+		local_input.clear()
 	if riding == (room.state == Room.State.RUNNING):
 		return
 	riding = not riding
-	trigger = 0
-	keyboard = false
+	local_input.clear()
 	chase.attempt = -1
 	yaw = 0.0 if riding else 1.03
 	distance = 5.65 if riding else 3.52

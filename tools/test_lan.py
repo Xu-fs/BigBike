@@ -221,7 +221,14 @@ def lap(a, b, side):
             assert progress['attempt']==3
         print('PASS unload, pause, reconnect, roles, full state, ready again, saved progress')
         return
-    b.send('click 离开房间')
+    if a.path.name == 'two' and side == 1:
+        b.send('escape')
+        b.wait(state=4)
+        time.sleep(.15)
+        b.wait(state=4)
+        b.send('escape')
+    else:
+        b.send('click 离开房间')
     b.wait(state=0)
     a.wait(guest=0,state=2,count=0)
     a.send('leave')

@@ -4,6 +4,24 @@
 
 V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
 
+## 键盘与手柄
+
+首页按 Tab 或方向键选中按钮，方向键上下换行、左右选腿或切换同一行的按钮，Enter 确认。Tab 和 Shift+Tab 也可顺序切换焦点。手柄使用方向键、A 确认、B 返回。局域网 IP 可用键盘输入或粘贴。按键名称以常见 Xbox 布局为准。
+
+| 功能 | 键盘 | 手柄 |
+| --- | --- | --- |
+| 大厅切换辅助档 | B | Y |
+| 单人开始与继续 | 选中按钮按 Enter | Start |
+| 踩踏 | 空格 | RT 右扳机，支持模拟力度 |
+| 向自己一侧压弯 | 左腿 A，右腿 D | 左摇杆或方向键推向自己一侧 |
+| 刹车、下压 | S、W | LT 左扳机、A |
+| 申请复位、切换提示 | R、H | Y、X |
+| 练习暂停 | Esc | Start |
+| 联机骑行退出 | 3 秒内按两次 Esc | 3 秒内按两次 Start |
+| 练习结算后重试或退出 | Enter 或 Esc | A 或 B |
+
+键盘和手柄控制同一条腿。混用时，同一个动作按力度最大的输入生效。拔掉手柄会释放该设备的输入，其他设备上仍按住的键继续有效。窗口失焦会清空所有输入。联机时退出确认不会暂停车辆。
+
 ## 单人练习
 
 首页选择「单人练习」，点选自己控制的腿，另一侧交给 AI。按 B 选择低速辅助档，再点「开始练习」。练习不监听 UDP 端口，也不会覆盖双人房间的进度摘要。
@@ -77,14 +95,14 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.4.0-08 Release windows
+./tools/build.ps1 0.4.0-09 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.4.0-08 Release both
+tools/build.sh 0.4.0-09 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。
