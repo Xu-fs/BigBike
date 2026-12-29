@@ -2,14 +2,19 @@
 
 两名玩家各控制同一名骑手的一条腿，配合踩踏、压弯和越障，一起骑过山地关卡。
 
-项目处于原生版开发规划阶段。目标平台为 Windows 和 macOS，计划使用 Godot 4、GDScript、Jolt 和 ENet，支持局域网与互联网双人合作。
+**V0.1 · 局域网踏板测试**　Windows 与 macOS 共用 Godot 4.5.1 原生工程。两名玩家在各自电脑选择一侧，准备后轮流按空格，观察同一骑手的双腿动作。当前使用固定台架，前进与车辆动力学计划在 V0.2 实现。公网联机尚未开放。
+
+- [运行与构建说明](native/README.md)
+- [V0.1 测试结果和双机操作单](docs/qa/V0.1-05.md)
+
+![BigBike 双人踏板测试](docs/qa/matrix/one-side1-one.png)
 
 - [开发清单与技术方案](BigBike-开发清单.md)
 - [双平台开发手册与分步 Prompt](BigBike-双平台开发Prompt手册.md)
 
 ## 早期网页原型
 
-以下内容仅适用于最早的单人 2D 原型。原生版的双人骑行玩法尚未实现。
+以下内容仅适用于最早的单人 2D 原型。原生工程位于 native 目录。
 
 解压后双击 `index.html`，用 Chrome 或 Safari 等现代浏览器打开。游戏离线运行，保留 assets 文件夹、CSS 和 JS 文件的相对位置。
 

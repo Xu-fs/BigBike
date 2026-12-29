@@ -21,6 +21,16 @@ func _process(_delta: float) -> void:
 		var cmd := FileAccess.get_file_as_string(path).strip_edges().split(" ")
 		sequence += 1
 		match cmd[0]:
+			"click":
+				var hud := get_parent().get_node("HUD")
+				hud.address.text = "127.0.0.1"
+				for node in hud.content.get_children():
+					if node is Button and not node.disabled and node.text.begins_with(cmd[1]):
+						node.pressed.emit()
+						break
+			"capture":
+				if DisplayServer.get_name() != "headless":
+					get_viewport().get_texture().get_image().save_png(root.path_join("ride.png"))
 			"host": room.host()
 			"join":
 				started = Time.get_ticks_msec()
@@ -41,6 +51,8 @@ func _process(_delta: float) -> void:
 			"rotate":
 				var move := InputEventMouseMotion.new()
 				move.button_mask = MOUSE_BUTTON_MASK_RIGHT
+				move.position = Vector2(800, 350)
+				move.global_position = move.position
 				move.relative = Vector2(80, 0)
 				Input.parse_input_event(move)
 			"blur": get_parent().propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
@@ -48,6 +60,7 @@ func _process(_delta: float) -> void:
 				room.leave()
 				get_tree().quit()
 	var state := JSON.stringify({
+		"phase":snappedf(get_parent().get_node("Rider").phase, 0.01),
 		"seq": sequence, "state": room.state, "guest": room.guest, "role": room.seats,
 		"flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
 		"side": room.last_side, "seconds":room.countdown, "notice":room.notice,

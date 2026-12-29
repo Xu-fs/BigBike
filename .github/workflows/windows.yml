@@ -44,4 +44,18 @@ jobs:
           $p = Start-Process $app -ArgumentList '--headless','--quit-after','10','--log-file','boot.log' -WorkingDirectory $dir -PassThru -Wait
           Get-Content "$dir/boot.log"
           if ($p.ExitCode -ne 0 -or !(Select-String 'BIGBIKE scene ready' "$dir/boot.log") -or (Select-String 'ERROR:' "$dir/boot.log")) { throw 'Windows boot failed' }
-          if (Test-Path tools/test_lan.py) { python tools/test_lan.py --app $app }
+          if (Test-Path tools/test_lan.py) {
+            python tools/test_lan.py --app $app
+            if ($LASTEXITCODE -ne 0) { throw 'Debug LAN test failed' }
+          }
+      - name: Test paired Release build
+        shell: pwsh
+        run: |
+          $env:BB_OUT = "$env:RUNNER_TEMP/双端 验证"
+          $version = (Get-Content tools/desktop-version.txt -Raw).Trim()
+          ./tools/build.ps1 $version Release windows
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
+          $dir = "$env:BB_OUT/$version/Release/windows"
+          Get-Content "$dir/manifest.json"
+          python tools/test_lan.py --app "$dir/BigBike.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Release LAN test failed' }

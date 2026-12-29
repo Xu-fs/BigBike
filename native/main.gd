@@ -11,6 +11,7 @@ var elevation := 0.19
 
 func _ready() -> void:
 	var hud := preload("res://hud.gd").new()
+	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(room)
 	room.changed.connect(_on_state)

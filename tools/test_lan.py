@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -13,7 +14,10 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
 parser.add_argument('--cycles', type=int, default=10)
+parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
 args = parser.parse_args()
+if args.capture_dir:
+    args.capture_dir.mkdir(exist_ok=True,parents=True)
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
@@ -24,13 +28,15 @@ class Client:
         self.path = Path(folder) / name
         self.path.mkdir()
         self.n = 0
-        cmd = [args.app.resolve(), '--headless', '--log-file', self.path / 'godot.log']
+        cmd = [args.app.resolve(), '--log-file', self.path / 'godot.log']
+        if not args.capture_dir or name in ['spare', 'wrong']:
+            cmd.append('--headless')
         if args.project:
             cmd.extend(['--path', args.project.resolve()])
         cmd.extend(['--', '--bb-test'])
         self.p = subprocess.Popen(cmd, cwd=self.path, env=dict(os.environ, BB_QA_DIR=str(self.path),
                                   BB_QA_PORT=str(port)), stdout=subprocess.DEVNULL)
-        self.wait(state=0)
+        self.wait(timeout=30,state=0)
 
     def send(self, message):
         tmp = self.path / 'tmp'
@@ -38,7 +44,7 @@ class Client:
         tmp.rename(self.path / f'{self.n}.cmd')
         self.n += 1
 
-    def wait(self, timeout=7, **expected):
+    def wait(self, timeout=10, **expected):
         deadline = time.monotonic()+timeout
         state = None
         while time.monotonic() < deadline and self.p.poll() is None:
@@ -69,9 +75,9 @@ class Client:
 
 
 def lap(a, b, side):
-    a.send('host')
+    a.send('click 创建房间')
     a.wait(state=2)
-    b.send('join 127.0.0.1')
+    b.send('click 加入房间')
     b.wait(state=2)
     a.send(f'seat {side}')
     b.send(f'seat {side}')
@@ -88,7 +94,7 @@ def lap(a, b, side):
     a.send('ready')
     a.send('ready')
     b.wait(flags=[True,False])
-    b.send('ready')
+    b.send('click 准备')
     for seconds in [3,2,1]:
         for c in [a,b]:
             c.wait(state=3, seconds=seconds)
@@ -97,7 +103,8 @@ def lap(a, b, side):
     before = a.wait()['angle'], b.wait()['angle']
     a.send('rotate')
     time.sleep(.15)
-    assert a.wait()['angle'] != before[0] and b.wait()['angle'] == before[1]
+    after = a.wait()["angle"], b.wait()["angle"]
+    assert after[0] != before[0] and after[1] == before[1], (before, after)
     for n,player in enumerate([a,b],1):
         player.send('key 1')
         for c in [a,b]:
@@ -105,7 +112,16 @@ def lap(a, b, side):
         player.send('blur' if side == 1 else 'key 0')
         for c in [a,b]:
             c.wait(down=[False,False])
-    b.send('leave')
+    time.sleep(.85)
+    phase_a,phase_b = a.wait()['phase'],b.wait()['phase']
+    assert abs(phase_a-phase_b) < .02 and phase_a > 1.0, (phase_a,phase_b)
+    if args.capture_dir:
+        for player in [a,b]:
+            player.send('capture')
+            player.wait()
+            dst = args.capture_dir / f'{a.path.name}-side{side}-{player.path.name}.png'
+            shutil.copyfile(player.path/'ride.png', dst)
+    b.send('click 离开房间')
     b.wait(state=0)
     a.wait(guest=0,state=2,count=0)
     a.send('leave')
@@ -140,8 +156,9 @@ def suite(a,b,c):
     print('PASS version, full, cycles',len(times),'join_ms',times,'median',statistics.median(times),'nodes',nodes)
     a.send('leave')
     a.wait(state=0)
-    lap(a,b,1)
-    lap(b,a,2)
+    for host,guest in ((a,b),(b,a)):
+        for side in (1,2):
+            lap(host,guest,side)
     b.send('join invalid')
     assert 'IPv4' in b.wait(state=0)['notice']
     b.send('repeat')
