@@ -54,7 +54,7 @@ func run() -> void:
 	room.server = true
 	room.seats.assign([1,2])
 	room.state = Room.State.RUNNING
-	room.checkpoint = 3
+	room.run.checkpoint = 3
 	room.spawn("test")
 	room._apply(0,"pedal",1000,1,1)
 	room._apply(0,"reset",1,2,1)
@@ -66,14 +66,14 @@ func run() -> void:
 	room._apply(0,"pedal",1000,500,1)
 	room._apply(1,"reset",1,4,1)
 	await physics_frame
-	check(room.attempt==2 and room.bike.crank.attempts==[0,0] and room.votes.max()==0,"exactly once")
+	check(room.attempt==2 and room.bike.crank.attempts==[0,0] and room.run.votes.max()==0,"exactly once")
 	room.bike.position.x = 7
 	for i in 70:
 		await physics_frame
-	check(room.falls==1 and room.attempt==3 and absf(room.bike.position.z+57)<0.01,"cliff")
+	check(room.run.falls==1 and room.attempt==3 and absf(room.bike.position.z+57)<0.01,"cliff")
 	room.bike.rotation.x = 1.5
 	for i in 4:
 		await physics_frame
-	check(room.attempt==4 and room.falls==2,"flip")
+	check(room.attempt==4 and room.run.falls==2,"flip")
 	room.free()
 	quit(int(failed))

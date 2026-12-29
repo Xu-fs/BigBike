@@ -1,4 +1,4 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://trail.gd" id="2"]
@@ -6,8 +6,11 @@
 
 [ext_resource type="Script" path="res://session.gd" id="4"]
 
+[ext_resource type="Resource" path="res://levels/pine_ridge.tres" id="5_layout"]
+
 [node name="BigBike" type="Node3D"]
 script = ExtResource("1")
+layout = ExtResource("5_layout")
 
 [node name="Trail" type="Node3D" parent="."]
 script = ExtResource("2")

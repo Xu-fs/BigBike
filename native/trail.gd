@@ -1,6 +1,7 @@
 extends "res://geometry.gd"
 
 const Course = preload("res://physics/park.gd")
+var layout: Course.Layout
 var beacon := Node3D.new()
 var marks: Array[Node3D] = []
 
@@ -43,6 +44,7 @@ func _ready() -> void:
 		box(Vector3(2.5*side,2.5,0),Vector3(0.32,0.3,0.32),Color("ff851d"),beacon)
 		rod(Vector3(0,2.4,0),Vector3(side*0.45,2.78,0),0.10,Color("ff871c"),beacon)
 	var course := Course.new()
+	course.layout = layout
 	add_child(course)
 	for i in 2:
 		var mark := box(Vector3.ZERO, Vector3(0.53, 0.025, 0.08), Color("20ff90"))
@@ -54,12 +56,14 @@ func _ready() -> void:
 		var tint: Color = [Color("bc8a5a"),Color("7b7970"),Color("4a6668")][terrain]
 		var pavement := box(piece.position - Vector3.UP*0.003, size, tint)
 		if terrain == 2:
-			for j in 80:
-				box(Vector3(0,0.059,j*0.25-9.875),Vector3(7.99,0.01,0.235),
+			var boards := maxi(1, roundi(size.z / 0.25))
+			var spacing := size.z / boards
+			for j in boards:
+				box(Vector3(0,0.059,(j+0.5)*spacing-size.z/2),Vector3(size.x-0.01,0.01,spacing*0.94),
 					Color("477378").lerp(Color("89b2b2"),rng.randf()*0.7),pavement)
 		if terrain == 1:
 			for j in 90:
-				box(Vector3(rng.randf_range(-3.8,3.8),0.06,rng.randf_range(-5.4,5.4)),
+				box(Vector3(rng.randf_range(-3.8,3.8),0.06,rng.randf_range(-size.z/2+0.1,size.z/2-0.1)),
 					Vector3(0.085,0.04,0.12),Color("bdb4a5"),pavement)
 		pavement.rotation = piece.rotation
 		for side: int in [-1,1]:
@@ -67,15 +71,15 @@ func _ready() -> void:
 	for loop in 2:
 		var tint := Color("057585") if loop == 0 else Color("e6631c")
 		for i in 72:
-			var a := Course.arc(loop, i*TAU/72)
-			var b := Course.arc(loop, (i+1)*TAU/72)
+			var a := layout.arc(loop, i*TAU/72)
+			var b := layout.arc(loop, (i+1)*TAU/72)
 			var stripe := box((a+b)/2 + Vector3.UP*(0.009+0.003*loop), Vector3(0.23,0.01,a.distance_to(b)*0.82),tint)
 			stripe.rotation.y = atan2(b.x-a.x,b.z-a.z)
 			if i%6 == 3:
 				for sign_dir in [-1,1]:
 					var tip := b+Vector3.UP*0.03
 					rod(tip, tip + b.direction_to(a).rotated(Vector3.UP,sign_dir*0.63)*0.58,0.055,tint)
-		var center := Vector3((loop*2-1)*Course.RADII[loop],0,-Course.CROSS)
+		var center := Vector3((loop*2-1)*layout.radii[loop],0,-layout.crossing)
 		var pole := StaticBody3D.new()
 		pole.collision_layer = 2
 		add_child(pole)
@@ -87,10 +91,14 @@ func _ready() -> void:
 		pole.position = center+Vector3.UP*1.6
 		rod(center,center+Vector3.UP*3.2,0.065,Color("212d36"))
 		box(center+Vector3(0.66,2.8,0),Vector3(1.32,0.8,0.05),tint)
-	for m in [27,36,56,68,73,89,100]:
+	var signs := [[layout.gravel_start+2, "GRAVEL"], [layout.wet_start, "BRAKE  /  S"],
+		[layout.wet_end, "CP 03"], [layout.ramp_start-2, "LOAD  /  W"],
+		[layout.lip-1, "RELEASE"], [layout.landing_end+1, "CP 04"], [layout.finish, "FINISH"]]
+	for sign_data in signs:
+		var m: float = sign_data[0]
 		var label := Label3D.new()
-		label.text = {27:"GRAVEL",36:"BRAKE  /  S",56:"CP 03",68:"LOAD  /  W",73:"RELEASE",89:"CP 04",100:"FINISH"}[m]
-		label.position = Vector3(3.4,2.2 if m==73 else 1.35,-m)
+		label.text = sign_data[1]
+		label.position = Vector3(3.4, 2.2 if m == layout.lip-1 else 1.35, -m)
 		label.font_size = 62
 		label.outline_size = 14
 		add_child(label)
@@ -98,7 +106,7 @@ func _ready() -> void:
 			box(Vector3(side*3.85,0.68,-m),Vector3(0.12,2.4,0.12),Color("ed591c"))
 	for j in 32:
 		for k in 2:
-			box(Vector3(j*0.25-3.875,0,-100+k*0.25),Vector3(0.25,0.012,0.25),Color.WHITE if (j+k)%2 else Color.BLACK)
+			box(Vector3(j*0.25-3.875,0,-layout.finish+k*0.25),Vector3(0.25,0.012,0.25),Color.WHITE if (j+k)%2 else Color.BLACK)
 	for i in range(-17, 18):
 		var wood := Color("ac794b").lerp(Color("daae7a"), rng.randf())
 		box(Vector3(0, -0.044, i * 0.22), Vector3(4.2, 0.087, 0.213), wood)
@@ -142,7 +150,7 @@ func _ready() -> void:
 		shape(snow, peak + Vector3.UP * hill.height * 0.366, Color("f4faff"))
 
 func show_gate(index: int) -> void:
-	beacon.visible = index >= 0 and index < 2*Course.COUNT
+	beacon.visible = index >= 0 and index < layout.gate_count
 	if beacon.visible:
-		beacon.position = Course.gate(index)
-		beacon.rotation.y = (1 if index < Course.COUNT else -1)*(index+1)*TAU/Course.COUNT
+		beacon.position = layout.gate(index)
+		beacon.rotation.y = (1 if index < layout.gates_per_loop else -1)*(index+1)*TAU/layout.gates_per_loop

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://levels/park_layout.gd" id="1_layout"]
+
+[resource]
+script = ExtResource("1_layout")
+title = "松岭训练场"
+crossing = 13.0
+radii = Vector2(10, 7)
+gates_per_loop = 12
+gate_radius = 2.65
+gravel_start = 25.0
+wet_start = 36.0
+wet_end = 56.0
+ramp_start = 70.0
+lip = 74.0
+landing_end = 88.0
+finish = 100.0

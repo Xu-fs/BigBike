@@ -21,6 +21,7 @@ var net_status: Label
 var feedback: Label
 var route: Label
 var controls: Label
+const Guide = preload("res://levels/route_guide.gd")
 const CourseMap = preload("res://course_map.gd")
 var minimap: CourseMap
 var meter: ColorRect
@@ -180,13 +181,14 @@ func _dashboard() -> void:
 	var side := room.seats[room.local_index()]
 	_bar(Vector2(28,26),Vector2(557,112),Color("0a1c23eb"))
 	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
-	_label("松岭训练场     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
+	_label(room.layout.title + "     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
 	stats = _label("",62,24,WHITE,52)
 	route = _label("",99,17,GREY,52)
 	meter = _bar(Vector2(28,138),Vector2(0,5),ORANGE)
 	_bar(Vector2(28,143),Vector2(557,35),Color("091923d9"))
 	net_status = _label("",148,15,WHITE,52)
 	minimap = CourseMap.new()
+	minimap.layout = room.layout
 	minimap.position = Vector2(1007,99)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(minimap)
@@ -200,7 +202,7 @@ func _process(_delta: float) -> void:
 	if not running or room.sample.is_empty():
 		return
 	var f := room.sample
-	minimap.visible = f.gate < 24 and hints
+	minimap.visible = f.gate < room.layout.gate_count and hints
 	minimap.frame = f
 	minimap.queue_redraw()
 	var leg := room.seats[room.local_index()]-1
@@ -209,20 +211,10 @@ func _process(_delta: float) -> void:
 	net_status.text = "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms" % [key, "传输中" if waiting else "已收到",f.valid[leg],room.clock.rtt]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
-	var section := "左圈  ·  蓝线" if f.gate < 12 else "右圈  ·  橙线"
-	if f.gate >= 24:
-		section = "直道  ·  注意路沿"
-		if m > 29 and m < 56:
-			section = "已刹停  ·  松开 S 再起步" if f.wet_stop else "湿木板  ·  S 合力刹停"
-		elif m >= 56 and m < 72.5:
-			section = "跳台  ·  加速后按住 W"
-		elif m >= 72.5 and m < 78:
-			section = "松开 W  ·  准备落地"
-		elif m >= 78:
-			section = "冲向终点"
+	var section := Guide.section(room.layout, f.gate, m, f.wet_stop)
 	stats.text = "%4.1f km/h     %3d rpm     %s    %s" % [f.speed*3.6,f.rpm,surface,"滑移" if f.sliding else ""]
 	route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
-	meter.size.x = 557 * (0.5*f.gate/24.0 + (0.5*clampf((m-13)/87,0,1) if f.gate==24 else 0.0))
+	meter.size.x = 557 * Guide.progress(room.layout, f.gate, m)
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if f.done:
 		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
@@ -248,4 +240,4 @@ func _process(_delta: float) -> void:
 	if f.tick < 120 and f.reason != "start":
 		tip = {"resume":"连接恢复","reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
 	cue.text = tip if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
-	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / 24    转把 %+.0f°    倾角 %+.0f°" % [f.gate,rad_to_deg(f.steer),rad_to_deg(f.roll)]
+	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]

@@ -87,19 +87,19 @@ func course(level: int, shake: bool) -> Array:
 		cam_pitch = maxf(cam_pitch,absf(camera.rotation.x))
 		peak_roll = maxf(peak_roll,absf(f.roll))
 		peak_pitch = maxf(peak_pitch,absf(f.pitch))
-		if f.meters>74 and f.meters<82:
+		if f.meters > room.layout.lip and f.meters < room.layout.lip + 8:
 			landing = maxf(landing,absf(camera.position.y-old_y))
-		if f.gate<24 and (f.gate>0 or f.meters>=13):
-			var loop := int(f.gate/12)
-			var radius: float = Room.Park.RADII[loop]
-			var center := Vector3((loop*2-1)*radius,0,-13)
+		if f.gate < room.layout.gate_count and (f.gate > 0 or f.meters >= room.layout.crossing):
+			var loop := int(f.gate / room.layout.gates_per_loop)
+			var radius: float = room.layout.radii[loop]
+			var center := Vector3((loop*2-1)*radius,0,-room.layout.crossing)
 			var error := absf(f.position.slide(Vector3.UP).distance_to(center)-radius)
 			deviation += error
 			count += 1
 			if loop==1:
 				tight = maxf(tight,error)
 		for side in 2:
-			var cmd := Pilot.command(f,side)
+			var cmd := Pilot.command(f, side, room.layout)
 			for action in cmd:
 				if previous[side].get(action,0) != cmd[action]:
 					seq += 1
@@ -107,8 +107,8 @@ func course(level: int, shake: bool) -> Array:
 			previous[side] = cmd
 		path.append(room.bike.position)
 		await physics_frame
-	print("assist=%d shake=%s n=%d gate=%d cp=%d wet=%s jumps=%d end=%s dev=%.4f tight=%.4f raw_deg=%.2f/%.2f cam_deg=%.2f/%.2f shortened=%d blocked=%d landing=%.4f" % [level,shake,path.size(),room.gate,room.checkpoint,room.wet_stop,room.jumps,room.bike.position,deviation/maxi(1,count),tight,rad_to_deg(peak_pitch),rad_to_deg(peak_roll),rad_to_deg(cam_pitch),rad_to_deg(cam_roll),clips,blocked,landing])
-	check(room.sample.done and room.wet_stop and room.jumps>0 and room.gate==24,"course")
+	print("assist=%d shake=%s n=%d gate=%d cp=%d wet=%s jumps=%d end=%s dev=%.4f tight=%.4f raw_deg=%.2f/%.2f cam_deg=%.2f/%.2f shortened=%d blocked=%d landing=%.4f" % [level,shake,path.size(),room.run.gate,room.run.checkpoint,room.run.wet_stop,room.run.jumps,room.bike.position,deviation/maxi(1,count),tight,rad_to_deg(peak_pitch),rad_to_deg(peak_roll),rad_to_deg(cam_pitch),rad_to_deg(cam_roll),clips,blocked,landing])
+	check(room.sample.done and room.run.wet_stop and room.run.jumps>0 and room.run.gate==24,"course")
 	check(clips>0 and blocked==0 and cam_roll<0.001,"camera")
 	room.free()
 	camera.free()
