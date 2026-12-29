@@ -30,6 +30,8 @@ var leave_until := 0
 const Guide = preload("res://levels/route_guide.gd")
 const CourseMap = preload("res://course_map.gd")
 var minimap: CourseMap
+const TurnGuide = preload("res://turn_guide.gd")
+var turn_guide: TurnGuide
 var meter: ColorRect
 var logo := TextureRect.new()
 
@@ -324,6 +326,9 @@ func _dashboard() -> void:
 	minimap.position = Vector2(1007,99)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(minimap)
+	turn_guide = TurnGuide.new()
+	turn_guide.position = Vector2(1007, 263)
+	content.add_child(turn_guide)
 	leave_until = 0
 	leave_button = _button("退出练习" if room.practice else "离开房间",26,room.leave,false,1100,151)
 	if room.practice:
@@ -345,6 +350,10 @@ func _process(_delta: float) -> void:
 	minimap.frame = f
 	minimap.queue_redraw()
 	var leg := room.seats[room.local_index()]-1
+	var turn_drill := room.practice and room.drill.mode == Drill.TURN
+	turn_guide.visible = minimap.visible and not f.done and (room.drill.mode == Drill.FULL or turn_drill)
+	if turn_guide.visible:
+		turn_guide.update_hint(f, room.layout, leg, pad, room.practice, turn_drill, room.assist == 2)
 	var waiting: bool = f.ack[room.local_index()] < room.local_seq
 	var key := "按下" if room.local_down else "松开"
 	net_status.text = "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms" % [key, "传输中" if waiting else "已收到",f.valid[leg],room.clock.rtt]
@@ -407,6 +416,8 @@ func _process(_delta: float) -> void:
 		tip = "松开，准备下一脚"
 	if not room.local_down and f.leg != leg and room.predict_leg(room.host_time())==leg:
 		tip = "即将换脚 · 可以提前按下"
+	if turn_guide.visible and TurnGuide.coast(f, room.layout):
+		tip = "弯道控速 · 松开踏板，先滑行到约 15 km/h"
 	if f.air:
 		tip = "腾空 · 等待轮胎接地"
 	elif f.braking:

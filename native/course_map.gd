@@ -6,19 +6,27 @@ const CYAN := Color("43dfed")
 const GOLD := Color("ffbf4d")
 var frame := {}
 
+func map_scale() -> float:
+	# Keep at least 14 pixels around either loop for the gate and rider markers.
+	return minf(4.65, 54.0 / maxf(layout.radii.x, layout.radii.y))
+
 func project(p: Vector3) -> Vector2:
-	return Vector2(132,81) + Vector2(p.x,p.z+layout.crossing)*4.65
+	return Vector2(122,79) + Vector2(p.x,p.z+layout.crossing)*map_scale()
 
 func _draw() -> void:
 	if frame.is_empty():
 		return
 	draw_rect(Rect2(0,0,244,158), Color("081c23df"))
-	draw_line(Vector2(132,140),Vector2(132,12),Color("739091"),4)
+	draw_line(Vector2(122,146),Vector2(122,12),Color("739091"),4)
 	for i in 2:
 		var r: float = layout.radii[i]
 		var center := project(Vector3((2*i-1)*r,0,-layout.crossing))
 		var tint := CYAN if i == 0 else GOLD
-		draw_arc(center,r*4.65,0,TAU,64,tint.darkened(0.45),5,true)
+		draw_arc(center,r*map_scale(),0,TAU,64,tint.darkened(0.45),5,true)
+		for phase in [PI/2, 3*PI/2]:
+			var pos := project(layout.arc(i,phase))
+			var forward := Vector2((2*i-1)*sin(phase),-cos(phase))
+			draw_polyline(PackedVector2Array([pos-forward.rotated(0.65)*7, pos, pos-forward.rotated(-0.65)*7]),tint,2,true)
 		for j in layout.gates_per_loop:
 			var k := i*layout.gates_per_loop+j
 			draw_circle(project(layout.gate(k)),2.6,tint if frame.gate>k else Color("638182"))
@@ -26,7 +34,7 @@ func _draw() -> void:
 		var goal := project(layout.gate(frame.gate))
 		draw_circle(goal,8,Color.WHITE,false,2,true)
 		draw_circle(goal,4,Color("ff6421"))
-	var pos := project(frame.position)
+	var pos := project(frame.position).clamp(Vector2(11,11), Vector2(233,147))
 	var arrow := Vector2.UP.rotated(-frame.heading)
 	var verts := PackedVector2Array([pos+arrow*11,pos-arrow.rotated(0.67)*8,pos-arrow.rotated(-0.67)*8])
 	draw_colored_polygon(verts,Color.WHITE)

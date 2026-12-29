@@ -2,7 +2,30 @@
 
 2026-12-30 · Godot 4.5.1 Standard · Windows / macOS · 协议 4
 
-## 当前进度 · 0.4.0-09 键盘与手柄
+## 当前进度 · 0.4.0-10 双圈领骑提示
+
+Windows 与 macOS 原生工程继续使用协议 4。两端需使用相同的构建号。操作见[原生说明](native/README.md#双圈领骑提示)。本次开发前核对远端与全部开放 PR，未发现新 PR。
+
+- [TurnGuide](native/turn_guide.gd) 读取已确认快照和赛道半径，用前方路线与当前转把差值提示哪侧该轻点或回正。白点表示车把，色条表示目标。首弯、左右圈交接和出弯都有预告。双圈滑行提示在当前一脚完成后出现。联机、单人全程和单圈压弯共用，H 或手柄 X 隐藏。只读显示，不改输入、物理和 RPC。
+- [小地图](native/course_map.gd) 按双圈最大半径调整缩放，标出绕圈方向。切换赛道后需要同时检查门序、图标边缘和提示，特别是左右半径相差很大的配置。
+- 早期模拟中，两人一直踩满且只按方向提示操作，会在第二圈漏门。加上约 15 km/h 的滑行建议后，[双人输入回放](native/tests/turn_guide.gd) 分别按 100 和 200 毫秒采样，互换左右腿四组都首次通过 24 道门。此项使用同一物理进程直接回放，未模拟真人反应或网络延迟。另有独立的 ENet 双进程回归。
+- 下一步建议用 Windows 和 Mac 实体双机互换房主、左右腿，记录压弯提示在延迟下是否频繁变化，并核实实体手柄和公网。若继续开发，优先检查断线恢复与选择不同赛道配置时的联机一致性。暂不进入 V0.5。
+
+### 复测
+
+在仓库根目录设置 GODOT 后执行以下命令，Windows 使用 `python`、`tools/build.ps1` 和导出的 BigBike.exe。
+
+```sh
+python3 tools/test_physics.py
+tools/build.sh 0.4.0-10 Release both
+python3 tools/test_lan.py --app builds/0.4.0-10/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish
+```
+
+macOS 已通过 17 项回归、30/60/144 FPS 回放和 Release 的四组联机测试。互换房主两次全程，均经过湿地刹停和跳台，每次只结算一次。已目视检查起步、左圈与交接提示。日志与截图在本机 `builds/guide-01/`。双端 Release 压缩包通过完整性检查，Windows 原生结果按提交核对 [CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+
+## 0.4.0-09 键盘与手柄
+
+提交 `2d26dd9` 的 [Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52593637025) 已通过。
 
 - 方向键或 Tab 在菜单切换焦点，Enter 或手柄 A 确认。详见[输入对照表](native/README.md#键盘与手柄)。联机骑行中，键盘 Esc 或手柄 Start 需在三秒内按两次才退出，不会暂停队友。练习仍可直接暂停。
 - [LocalInput](native/ride/local_input.gd) 按动作合并键盘及各设备的按住状态，使用最大力度避免同一脚重复计力。左摇杆只影响自己的腿，松开和按下采用不同阈值。断开设备仅释放该设备的键。房主仍通过同一组输入计算骑行。
