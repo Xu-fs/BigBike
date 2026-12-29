@@ -24,3 +24,6 @@ export_credentials.cfg
 *.key
 *.pem
 *.mobileprovision
+
+# Project-local Godot SDK and export templates
+/.tools/
