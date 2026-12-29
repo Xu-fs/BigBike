@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Room = preload("res://session.gd")
-const Pilot = preload("res://tests/pilot.gd")
+const Pilot = preload("res://ride/riding_line.gd")
 const CameraRig = preload("res://chase.gd")
 var failed := false
 

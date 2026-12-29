@@ -2,31 +2,31 @@
 
 2026-12-30 · Godot 4.5.1 Standard · Windows / macOS · 协议 4
 
-重构提交 `f2d85cd` 已推至个人 Fork 的 `refactor/course-modules` 分支。编写交接时，上游 `main` 位于 `a20f43d`，尚未查到这条分支的 PR。接手时请先核对[上游 PR 列表](https://github.com/p1ggy929/BigBike/pulls)，包括已合并和已关闭的记录。
+## 当前进度 · 0.4.0-06 单人练习
 
-## 先确认分支和协作方式
+[PR #1](https://github.com/p1ggy929/BigBike/pull/1) 已合并到 `27e074e`，[基线 Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52580279038) 通过。后续开发先按 [AGENTS.md](AGENTS.md) 核查 PR 和远端。玩法、构建命令和操作见[原生客户端说明](native/README.md)。
 
-在仓库根目录运行以下命令。原生工程入口为 [native/project.godot](native/project.godot)，根目录网页仅供历史参考。
+- 首页可直接和 AI 练习，选择左右腿、低速辅助档，倒计时后进入松岭。支持共同制动、复位、失焦或 Esc 暂停、恢复和完赛换腿。练习保留单一物理实例，不开端口，不写联机存档。
+- [Session](native/session.gd) 在离线模式下保持 `guest == 0`。[PracticePartner](native/ride/practice_partner.gd) 从快照和玩家制动、复位意图生成第二路普通输入，经 Inputs 与 RideControls 进入车体。原 tests/pilot.gd 的路线算法迁至 [RidingLine](native/ride/riding_line.gd)，供 AI 和回放共用。改路线时同时检查 [ParkLayout](native/levels/park_layout.gd) 和门序判定。
+- 下一步建议针对真实玩家练习压弯的难点，加入按赛段重复练习与按键时机引导。当前的理想输入回放无法证明新手能独立过弯。跨平台实体双机、手柄实机和公网尚未验证。暂不进入 V0.5。
 
-```sh
-git status -sb
-git remote -v
-git branch -vv
-```
+### 复测
 
-本次交接使用的远端别名为 `origin`（上游）和 `fork`（个人副本）。若本机别名不同，请先按仓库地址核对，再替换以下命令中的别名。
+先将 GODOT 指向 Godot 4.5.1 Standard 的可执行文件。从仓库根目录运行下列命令。Windows 用 `python` 和 `tools/build.ps1`，将测试目标改为导出的 BigBike.exe。
 
 ```sh
-git fetch origin main
-git fetch fork
-git log --oneline origin/main..fork/refactor/course-modules
-git diff --stat origin/main...fork/refactor/course-modules
+python3 tools/test_physics.py
+tools/build.sh 0.4.0-06 Release both
+python3 tools/test_lan.py --app builds/0.4.0-06/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish
 ```
 
-- 本次贡献采用 Fork 和 PR 流程。将后续修正推至个人 Fork 的功能分支，由上游维护者审核合并。请勿直接推送上游主分支。
-- 若尚未提交 PR，打开[跨仓库比较页](https://github.com/p1ggy929/BigBike/compare/main...Xu-fs:refactor/course-modules?quick_pull=1)，确认来源为个人 Fork 的 `refactor/course-modules`，目标为上游 `main`，核对差异后创建 PR。
-- 若 PR 仍在评审，先检查评审意见与 CI，在同一分支提交修正。若已合并，从更新后的上游主分支创建下一个功能分支。若已关闭但未合并，先查明原因。
-- 本地技能、开发工具和测试日志保留在各自机器的 `.agents/` 和 `.tools/` 中，不随本次提交上传。
+[单人回归](native/tests/practice.gd) 在两种选腿下各跑一圈完整赛程，检查输入归属、保持按键不会重复计力、暂停时清空按键、恢复动量及单次结算。联机脚本先通过菜单跑一轮离线练习，再从同一客户端建房，以验证状态隔离。
+
+本轮 macOS 通过 14 项回归和 30、60、144 FPS 回放。两种选腿均在首次尝试通过 24 道门，湿地刹停成功、跳台落地一次、仅结算一次。已目视检查首页、选腿、骑行和暂停界面。Release 同机 ENet 四组均通过，双方各当房主完赛一次，重连、复位和丢弃旧输入通过。日志在本机 `builds/practice-01/`。双平台 Release 已导出，Windows 原生结果请对应本提交查看 [CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+
+## 历史记录 · PR #1
+
+以下保留贡献者提交时的环境和测试记录。对应的 PR 已合并。
 
 ## 改动与验证入口
 
@@ -39,19 +39,6 @@ git diff --stat origin/main...fork/refactor/course-modules
 | [native/tests/course_modules.gd](native/tests/course_modules.gd) | 临时变体使用 16 道门、61 米复活点与 125 米终点。默认地图保持原值。 |
 
 早期联机测试曾因预热后滑行越过漏门线而误复位。最终测试先核对双方刹停，再开始计时。比较历史数据时留意起始车速，避免直接比较两种起步方式的绝对有效脚数。最终结果以 `verified-lan.log` 为准。上述日志仅在本机可用。macOS、跨平台实体双机及公网未测。
-
-## 之后的开发方向
-
-团队讨论过单人练习、AI 队友和地图编辑，但尚未确定下一项。先确认 PR 进度，再确认下一项开发任务。练习模式可考察 [native/tests/pilot.gd](native/tests/pilot.gd) 的决策逻辑，保持正式双人模式由房主计算车辆运动。若继续首关“林间桥”，从 [BigBike-双平台开发Prompt手册.md](BigBike-双平台开发Prompt手册.md) 的 V0.5-01 开始。版本规划见 [BigBike-开发清单.md](BigBike-开发清单.md)。
-
-## Suggested skills（建议调用的技能）
-
-按下一项任务选择，调用前先读各自的 `SKILL.md`。
-
-- `code-review`、`verification-before-completion` 用于复核 PR 差异、测试和实际推送结果。
-- `godot-gdscript-patterns` 用于扩展关卡资源和骑行组件。
-- `godot-multiplayer`、`systematic-debugging` 用于排查联机时序、重连和复位问题。
-- `level-design`、`physics-tuning` 用于首关路线和跳台调校。部分技能示例使用较新的 Godot API，按 4.5.1 核对。
 
 ## 上游复核补记 · PR #1
 

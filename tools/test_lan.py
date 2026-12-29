@@ -229,7 +229,44 @@ def lap(a, b, side):
     print('PASS', a.path.name, 'host side',side,'countdown, collision, independent camera, pedals, reset')
 
 
+def practice(player):
+    def capture(name):
+        if args.capture_dir:
+            time.sleep(.3)
+            player.send('capture')
+            player.wait()
+            shutil.copyfile(player.path/'ride.png', args.capture_dir / f'practice-{name}.png')
+
+    capture('home')
+    player.send('click 单人练习')
+    player.wait(state=2, role=[1,2], guest=0)
+    player.send('click AI')
+    player.wait(role=[2,1], flags=[False,True])
+    capture('lobby')
+    player.send('click 开始练习')
+    player.wait(state=4, authority=True, guest=0, next=1, valid=[1,0])
+    capture('ride')
+    player.send('key 1')
+    player.wait(valid=[1,1])
+    player.send('key 0')
+    player.wait(valid=[2,1])
+    player.send('brake 1')
+    player.wait(braking=2)
+    player.send('reset')
+    player.wait(attempt=2, votes=0, braking=0)
+    player.send('blur')
+    player.wait(state=2, paused=True, down=[False,False])
+    capture('pause')
+    player.send('click 继续练习')
+    player.wait(state=4, paused=False, attempt=3, role=[2,1])
+    player.send('click 退出练习')
+    player.wait(state=0, role=[0,0], authority=False)
+    assert not (player.path/'progress.json').exists()
+    print('PASS practice, swap, AI relay, brakes, vote, pause, resume, separate progress')
+
+
 def suite(a,b,c):
+    practice(a)
     a.send('host')
     a.wait(state=2)
     c.send('bad')

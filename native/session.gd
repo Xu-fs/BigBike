@@ -11,6 +11,10 @@ var guest := 0
 var seats: Array[int] = [0, 0] # 0 = unassigned, 1 = left, 2 = right
 var ready_flags: Array[bool] = [false, false]
 const RideControls = preload("res://ride/ride_controls.gd")
+const Partner = preload("res://ride/practice_partner.gd")
+var practice := false
+var _paused_velocity := Vector3.ZERO
+var _paused_spin := Vector3.ZERO
 var controls := RideControls.new()
 var pressed: Array[bool]:
 	get: return controls.pressed
@@ -79,6 +83,9 @@ func _pending(id: int) -> void:
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		if practice:
+			pause_practice()
+			return
 		if state == State.RUNNING:
 			act("pedal", 0)
 			act("lean", 0)
@@ -104,6 +111,7 @@ func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
 	_mark("%s attempt=%d tick=%d m=%.2f%s" % [kind, attempt, tick, meters, suffix])
 
 func _reset_room() -> void:
+	practice = false
 	paused = false
 	reserve_until = 0
 	local_down = false
@@ -130,7 +138,8 @@ func _reset_room() -> void:
 	countdown = 0
 
 func leave(message := "") -> void:
-	ProgressStore.save(sample)
+	if not practice:
+		ProgressStore.save(sample)
 	if server or message.is_empty():
 		resume_key = ""
 	state = State.HOME
@@ -145,6 +154,40 @@ func leave(message := "") -> void:
 	server = false
 	notice = message
 	changed.emit()
+
+func start_practice() -> void:
+	if state != State.HOME:
+		return
+	# Remain on OfflineMultiplayerPeer. No socket, fake guest ID or RPCs.
+	started = Time.get_ticks_msec()
+	server = true
+	practice = true
+	resume_key = ""
+	notice = ""
+	state = State.LOBBY
+	act("seat", 1)
+
+func pause_practice() -> void:
+	if not practice:
+		return
+	if state == State.RUNNING and not run.finished:
+		_pause()
+	elif state == State.COUNTDOWN:
+		countdown = 0
+		state = State.LOBBY
+		ready_flags[0] = false
+		changed.emit()
+
+func repeat_practice() -> void:
+	if not practice or not run.finished:
+		return
+	var side := seats[0]
+	var level := assist
+	_reset_room()
+	assist = level
+	practice = true
+	state = State.LOBBY
+	act("seat", side)
 
 func host() -> void:
 	if state != State.HOME:
@@ -256,7 +299,7 @@ func act(action: String, value := 0) -> void:
 	if state < State.LOBBY:
 		return
 	if state == State.RUNNING:
-		if action in Inputs.ACTIONS:
+		if action in Inputs.ACTIONS and not run.finished:
 			_send_input(action,value)
 		return
 	outgoing += 1
@@ -333,10 +376,14 @@ func _apply_lobby(index: int, action: String, value: int) -> void:
 	if action == "assist" and index==0 and value in [0,1,2]:
 		assist = value
 		ready_flags.fill(false)
+		ready_flags[1] = practice
+	elif practice and action == "seat" and index == 0 and value in [1, 2]:
+		seats.assign([value, 3-value])
+		ready_flags.assign([false, true])
 	elif action == "seat" and value in [0, 1, 2] and (value == 0 or value != seats[1-index]):
 		seats[index] = value
 		ready_flags[index] = false
-	elif action == "ready" and seats[index] != 0 and guest != 0:
+	elif action == "ready" and seats[index] != 0 and (guest != 0 or practice):
 		ready_flags[index] = bool(value)
 		if ready_flags[0] and ready_flags[1]:
 			state = State.COUNTDOWN
@@ -392,13 +439,16 @@ func _release_remote() -> void:
 func _pause() -> void:
 	paused = true
 	state = State.LOBBY
+	if practice:
+		_paused_velocity = bike.linear_velocity
+		_paused_spin = bike.angular_velocity
 	bike.set_physics_process(false)
 	bike.freeze = true
-	ready_flags.fill(false)
+	ready_flags.assign([false, practice])
 	run.votes.fill(0)
 	_clear_controls()
 	sample = snapshot()
-	notice = "骑行暂停，等待队友重新连接"
+	notice = "练习已暂停" if practice else "骑行暂停，等待队友重新连接"
 	_publish()
 	if guest:
 		_restore.rpc_id(guest,snapshot())
@@ -417,8 +467,8 @@ func _resume() -> void:
 	unloaded = false
 	_clear_controls()
 	bike.freeze = false
-	bike.linear_velocity = Vector3.ZERO
-	bike.angular_velocity = Vector3.ZERO
+	bike.linear_velocity = _paused_velocity if practice else Vector3.ZERO
+	bike.angular_velocity = _paused_spin if practice else Vector3.ZERO
 	bike.set_physics_process(true)
 	run.reason = "resume"
 	sample = snapshot()
@@ -481,6 +531,10 @@ func _physics_process(_dt: float) -> void:
 	var old_attempt := attempt
 	if attempt > 0:
 		for i in 2:
+			if practice and i == 1:
+				# Read the human's brake/reset after consuming this tick's local events.
+				Partner.queue_actions(sample, seats[1]-1, layout, streams[1], Time.get_ticks_msec(),
+					bike.brakes[seats[0]-1], run.votes[0] > 0)
 			streams[i].drain(Time.get_ticks_msec(),bike.frames,_scheduled.bind(i))
 		var cause := run.advance(bike)
 		if not cause.is_empty():

@@ -21,6 +21,7 @@ var net_status: Label
 var feedback: Label
 var route: Label
 var controls: Label
+var replay: Button
 const Guide = preload("res://levels/route_guide.gd")
 const CourseMap = preload("res://course_map.gd")
 var minimap: CourseMap
@@ -42,7 +43,7 @@ func setup(session: Room) -> void:
 	add_child(logo)
 	add_child(content)
 	address.placeholder_text = "房主的局域网 IP"
-	address.position = Vector2(44, 406)
+	address.position = Vector2(44, 414)
 	address.size = Vector2(330, 54)
 	address.max_length = 45
 	address.add_theme_font_size_override("font_size", 19)
@@ -116,14 +117,15 @@ func refresh() -> void:
 		return
 	var home := room.state == Room.State.HOME
 	address.visible = home
-	_label("双人协作    /    林间试车场", 158, 19, GREY)
-	_label("V0.4     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label(("单人练习" if room.practice else "双人协作") + "    /    " + room.layout.title, 158, 19, GREY)
+	_label("V0.4     •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("右键拖动旋转视角    ·    滚轮缩放", 682, 14, GREY)
 	if home:
-		_label("局域网联机", 228, 27)
-		_button("创建房间    →", 292, room.host, true)
-		_label("或加入队友的房间", 370, 16, GREY)
-		_button("加入房间", 475, _join)
+		_button("单人练习    ·    AI 队友", 210, room.start_practice)
+		_label("局域网联机", 284, 20)
+		_button("创建房间    →", 319, room.host, true)
+		_label("或加入队友的房间", 384, 16, GREY)
+		_button("加入房间", 479, _join)
 		var note := _label(room.notice if room.notice else "两台电脑连接同一局域网，使用相同构建。", 553, 16, ORANGE if room.notice else GREY)
 		note.size.x = 330
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -131,7 +133,8 @@ func refresh() -> void:
 			var again := _button("重新建房" if room.host_retry else "重新连接", 605, room.retry if room.host_retry else _join)
 			again.size.y = 39
 		return
-	_button("取消连接" if room.state == Room.State.CONNECTING else "离开房间", 568, room.leave)
+	var exit_title := "取消连接" if room.state == Room.State.CONNECTING else "离开房间"
+	_button("退出练习" if room.practice else exit_title, 568, room.leave)
 	if room.state == Room.State.CONNECTING:
 		_label("正在连接队友…", 282, 24)
 		return
@@ -139,9 +142,24 @@ func refresh() -> void:
 	var side := room.seats[me]
 	var other := room.seats[1-me]
 	if room.state == Room.State.LOBBY:
-		_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.guest else "      1 / 2"), 222, 24)
+		if room.practice:
+			_label("练习已暂停" if room.paused else "和 AI 一起骑", 222, 24)
+			_label("左脚起步，轮到你时按住空格，换脚松开", 264, 16, GREY)
+		else:
+			_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.guest else "      1 / 2"), 222, 24)
 		var mode: String = ["关闭","标准","入门"][room.assist]
-		_label("辅助 · "+mode+("   B 切换" if room.server else ""),291,15,ORANGE)
+		_label("辅助 · "+mode+("   B 切换" if room.server and not room.paused else ""),291,15,ORANGE)
+		if room.practice:
+			_label("已保留当前位置与选腿" if room.paused else "选择你控制的一侧，AI 负责另一侧", 321, 17)
+			for s in [1, 2]:
+				var btn := _button(("我 · " if side == s else "AI · ") + ROLE[s], 360,
+					room.act.bind("seat", s), side == s, 44 + (s-1)*171, 159)
+				btn.disabled = room.paused and side != s
+				if side == s:
+					btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
+			_label("用 %s 压弯    S 合力刹车    W 下压" % ("A" if side == 1 else "D"), 434, 16, GREY)
+			_button("继续练习" if room.paused else "开始练习    →", 489, room.act.bind("ready", 1), true)
+			return
 		if room.server:
 			var ips := _label("房间 IP    " + ("  /  ".join(ip_list) if ip_list else "请检查网络"), 264, 15, GREY)
 			ips.size = Vector2(334, 32)
@@ -164,7 +182,7 @@ func refresh() -> void:
 		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.guest or side == 0
 	else:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
-		_label("队友控制" + ROLE[other], 289, 18, COLORS[other])
+		_label(("AI 控制" if room.practice else "队友控制") + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
 		_label("即将进入八字训练场", 468, 19)
 
@@ -192,7 +210,10 @@ func _dashboard() -> void:
 	minimap.position = Vector2(1007,99)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(minimap)
-	_button("离开房间",26,room.leave,false,1100,151)
+	_button("退出练习" if room.practice else "离开房间",26,room.leave,false,1100,151)
+	if room.practice:
+		replay = _button("再练一次",26,room.repeat_practice,true,932,151)
+		replay.visible = false
 	_bar(Vector2(306,575),Vector2(668,125),Color("081c23e8"))
 	cue = _label("",585,22,COLORS[side],328)
 	feedback = _label("",628,16,WHITE,328)
@@ -209,6 +230,9 @@ func _process(_delta: float) -> void:
 	var waiting: bool = f.ack[room.local_index()] < room.local_seq
 	var key := "按下" if room.local_down else "松开"
 	net_status.text = "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms" % [key, "传输中" if waiting else "已收到",f.valid[leg],room.clock.rtt]
+	if room.practice:
+		replay.visible = f.done
+		net_status.text = "单人练习    我 %s · 有效 %d 次      AI %s · 有效 %d 次" % [key, f.valid[leg], "踩踏" if f.down[1] else "松开", f.valid[1-leg]]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := Guide.section(room.layout, f.gate, m, f.wet_stop)
@@ -216,11 +240,15 @@ func _process(_delta: float) -> void:
 	route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
 	meter.size.x = 557 * Guide.progress(room.layout, f.gate, m)
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
+	if room.practice:
+		controls.text = "%s 压弯    空格 踩踏    S 制动    W 下压    R 复位    Esc 暂停    H 提示" % ("A" if leg==0 else "D")
 	if f.done:
 		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
 		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
 		return
 	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"
+	if room.practice and f.leg != leg:
+		tip = "AI 正在发力 · 准备接力" if f.active == 1-leg else "AI 滑行控速 · 保持方向"
 	if f.pending == leg:
 		tip = "继续按住 · 即将换脚"
 	elif f.active == leg:
@@ -237,7 +265,9 @@ func _process(_delta: float) -> void:
 		tip = "压车中  ·  %d / 2" % f.crouching
 	if f.votes > 0:
 		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
-	if f.tick < 120 and f.reason != "start":
+	if f.tick < (35 if room.practice and f.reason in ["resume", "reset"] else 120) and f.reason != "start":
 		tip = {"resume":"连接恢复","reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
+		if room.practice and f.reason in ["resume", "reset"]:
+			tip = "继续练习" if f.reason == "resume" else "已回到检查点"
 	cue.text = tip if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
 	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]

@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Feedback controller for tests. Produces the same binary inputs as each keyboard.
+## Read-only line guidance for the practice partner and keyboard replays.
 const Layout = preload("res://levels/park_layout.gd")
 
 static func target(f: Dictionary, layout: Layout) -> Vector3:

@@ -4,6 +4,14 @@
 
 V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
 
+## 单人练习
+
+首页选择「单人练习」，点选自己控制的腿，另一侧交给 AI。按 B 选择低速辅助档，再点「开始练习」。练习不监听 UDP 端口，也不会覆盖双人房间的进度摘要。
+
+- 蓝色左腿先踩。选右腿时等 AI 起步，看到提示再按住空格或手柄右扳机，换脚时松开。长按只能踩一脚。
+- 你负责向自己一侧压弯，左腿按 A，右腿按 D。AI 负责另一侧的转向、轮踩和控速。按 S 可让 AI 一起刹车，跳台前按 W 并在坡唇松开。
+- 按 R 回到最近检查点，AI 自动确认复位。Esc 或窗口失焦会暂停练习，点击「继续练习」后倒数三秒恢复。完赛可点「再练一次」换腿重试。
+
 ## 调整赛道与扩展模块
 
 在 Godot 里打开 `main.tscn`，选中根节点 BigBike。检查器的 Layout 指向 [松岭训练场配置](levels/pine_ridge.tres)。复制该资源并把副本拖入 Layout，可以独立调整两圈半径、每圈门数、碎石与湿木板区间、跳台和终点位置。两台电脑需使用同一份场景和配置。
@@ -52,14 +60,14 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.4.0-05 Release windows
+./tools/build.ps1 0.4.0-06 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.4.0-05 Release both
+tools/build.sh 0.4.0-06 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。

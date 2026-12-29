@@ -44,6 +44,9 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo and event.pressed:
+		if event.keycode == KEY_ESCAPE and room.practice:
+			room.pause_practice()
+			return
 		if event.keycode == KEY_C:
 			chase.shake = not chase.shake
 		if event.keycode == KEY_B and room.server and room.state == Room.State.LOBBY:

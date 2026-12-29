@@ -1,4 +1,4 @@
-"""Replay the native V0.2 and V0.3 fixtures with a fixed physics step on both desktops."""
+"""Replay the native desktop fixtures with a fixed physics step on both desktops."""
 import json
 import os
 from pathlib import Path
@@ -28,7 +28,7 @@ def run(folder, name, fps=60):
         print('Network worst conditions', rows[-5], rows[-1])
     if name != 'rates':
         print('PASS', name)
-        if name in ('turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network'):
+        if name in ('turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'practice'):
             print(data.strip())
     return [json.loads(line[5:]) for line in data.splitlines() if line.startswith('RATE ')]
 
@@ -60,6 +60,6 @@ if __name__ == '__main__':
         # course_modules instantiates the HUD. Export builds import only their staging copy.
         subprocess.run([GODOT, '--headless', '--path', ROOT / 'native', '--import',
                         '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
-        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules', 'practice'):
             run(Path(work), test)
         compare(Path(work))
