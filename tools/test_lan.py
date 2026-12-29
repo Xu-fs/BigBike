@@ -85,7 +85,10 @@ def lap(a, b, side):
     b.send(f'seat {3-side}')
     for c in [a,b]:
         c.wait(role=[side,3-side])
-        c.send('ready')
+    a.send('ready')
+    a.send('ready')
+    b.wait(flags=[True,False])
+    b.send('ready')
     for seconds in [3,2,1]:
         for c in [a,b]:
             c.wait(state=3, seconds=seconds)
@@ -99,7 +102,7 @@ def lap(a, b, side):
         player.send('key 1')
         for c in [a,b]:
             c.wait(count=n,side=side if player==a else 3-side,down=[player==a,player==b])
-        player.send('key 0')
+        player.send('blur' if side == 1 else 'key 0')
         for c in [a,b]:
             c.wait(down=[False,False])
     b.send('leave')
@@ -139,6 +142,23 @@ def suite(a,b,c):
     a.wait(state=0)
     lap(a,b,1)
     lap(b,a,2)
+    b.send('join invalid')
+    assert 'IPv4' in b.wait(state=0)['notice']
+    b.send('repeat')
+    b.wait(state=1)
+    assert '超时' in b.wait(state=0)['notice']
+    a.send('host')
+    a.wait(state=2)
+    b.send('retry')
+    b.wait(state=2)
+    a.send('leave')
+    assert '房主' in b.wait(state=0)['notice']
+    b.send('repeat')
+    b.send('leave')
+    b.wait(state=0)
+    b.send('host')
+    b.wait(state=2)
+    print('PASS invalid address, timeout, retry, host exit, cancellation, repeated input, focus loss')
 
 
 with tempfile.TemporaryDirectory() as root:

@@ -26,7 +26,11 @@ func _process(_delta: float) -> void:
 				started = Time.get_ticks_msec()
 				room.join(cmd[1])
 			"seat": room.act("seat", int(cmd[1]))
-			"ready": room.act("ready")
+			"ready": room.act("ready", 1)
+			"retry": room.retry()
+			"repeat":
+				room.join("127.0.0.1")
+				room.join("127.0.0.1")
 			"leave": room.leave()
 			"bad": room.protocol += 1
 			"key":
@@ -39,7 +43,7 @@ func _process(_delta: float) -> void:
 				move.button_mask = MOUSE_BUTTON_MASK_RIGHT
 				move.relative = Vector2(80, 0)
 				Input.parse_input_event(move)
-			"blur": get_parent().notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+			"blur": get_parent().propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 			"quit":
 				room.leave()
 				get_tree().quit()

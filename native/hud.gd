@@ -106,6 +106,9 @@ func refresh() -> void:
 		var note := _label(room.notice if room.notice else "两台电脑连接同一局域网，使用相同构建。", 553, 16, ORANGE if room.notice else GREY)
 		note.size.x = 330
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if room.notice and (room.host_retry or room.retry_address):
+			var again := _button("重新建房" if room.host_retry else "重新连接", 605, room.retry if room.host_retry else _join)
+			again.size.y = 39
 		return
 	_button("取消连接" if room.state == Room.State.CONNECTING else "离开房间", 568, room.leave)
 	if room.state == Room.State.CONNECTING:
@@ -135,7 +138,7 @@ func refresh() -> void:
 		if not room.guest:
 			status = "等待队友加入…" if not room.notice else room.notice
 		_label(status, 434, 16, GREY)
-		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready"), true).disabled = not room.guest or side == 0
+		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.guest or side == 0
 	else:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label("队友控制" + ROLE[other], 289, 18, COLORS[other])

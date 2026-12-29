@@ -15,7 +15,7 @@ func _ready() -> void:
 	hud.setup(room)
 	room.changed.connect(_on_state)
 	_update_camera()
-	print("BIGBIKE scene ready | ", Engine.get_version_info().string, " | ", OS.get_name())
+	print("BIGBIKE scene ready | ", Engine.get_version_info().string, " | ", OS.get_name(), " | ", Room.Info.BUILD, " t_ms=", Time.get_ticks_msec())
 	if "--bb-test" in OS.get_cmdline_user_args():
 		var driver := preload("res://test_driver.gd").new()
 		add_child(driver)
@@ -49,6 +49,7 @@ func _update_camera() -> void:
 func _on_state() -> void:
 	if room.strokes == 0:
 		target_phase = 0.44
+		$Rider.pose(target_phase)
 	elif room.strokes != seen_strokes:
 		var down := PI - 0.19 if room.last_side == 1 else TAU - 0.19
 		var change := fposmod(down - target_phase, TAU)

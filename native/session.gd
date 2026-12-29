@@ -1,7 +1,7 @@
 extends Node
 
 signal changed
-signal rejected(reason: String)
+const CONNECT_MS := 5000
 const Info = preload("res://build_info.gd")
 const PORT := 27431
 enum State { HOME, CONNECTING, LOBBY, COUNTDOWN, RUNNING }
@@ -18,12 +18,41 @@ var last_side := 0
 var port := PORT
 var protocol := Info.PROTOCOL
 var tick_at := 0
+var started := 0
+var pending := {}
+var retry_address := ""
+var host_retry := false
+
+func _mark(event: String) -> void:
+	print("BB ", event, " t_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - started)
+
+func _begin(as_host: bool, address := "") -> void:
+	started = Time.get_ticks_msec()
+	host_retry = as_host
+	retry_address = address
+	_mark("host" if as_host else "join")
+
+func retry() -> void:
+	if host_retry:
+		host()
+	elif not retry_address.is_empty():
+		join(retry_address)
+
+func _pending(id: int) -> void:
+	if server:
+		pending[id] = Time.get_ticks_msec() + CONNECT_MS
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		if state == State.RUNNING:
+			act("pedal", 0)
 
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(_connected)
 	multiplayer.connection_failed.connect(_failed)
 	multiplayer.server_disconnected.connect(_lost)
 	multiplayer.peer_disconnected.connect(_departed)
+	multiplayer.peer_connected.connect(_pending)
 
 func _reset_room() -> void:
 	guest = 0
@@ -36,6 +65,10 @@ func _reset_room() -> void:
 
 func leave(message := "") -> void:
 	state = State.HOME
+	pending.clear()
+	if message.is_empty():
+		retry_address = ""
+		host_retry = false
 	if multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -47,10 +80,11 @@ func leave(message := "") -> void:
 func host() -> void:
 	if state != State.HOME:
 		return
+	_begin(true)
 	var peer := ENetMultiplayerPeer.new()
 	# Allow a pending handshake to receive an explicit room-full response.
 	if peer.create_server(port, 3) != OK:
-		leave("无法创建房间，请检查 UDP 端口 %d" % port)
+		leave("无法建房，UDP %d 可能被占用或受限。" % port)
 		return
 	multiplayer.multiplayer_peer = peer
 	server = true
@@ -61,9 +95,15 @@ func host() -> void:
 func join(address: String) -> void:
 	if state != State.HOME:
 		return
+	if not address.is_valid_ip_address() or ":" in address or address in ["0.0.0.0", "255.255.255.255"]:
+		retry_address = ""
+		host_retry = false
+		leave("请输入房主的 IPv4 地址，例如 192.168.1.8。")
+		return
+	_begin(false, address)
 	var peer := ENetMultiplayerPeer.new()
-	if not address.is_valid_ip_address() or peer.create_client(address, port) != OK:
-		leave("地址无效")
+	if peer.create_client(address, port) != OK:
+		leave("无法初始化网络，请检查网络连接。")
 		return
 	state = State.CONNECTING
 	multiplayer.multiplayer_peer = peer
@@ -75,12 +115,15 @@ func _connected() -> void:
 		_hello.rpc_id(1, protocol, Info.BUILD)
 
 func _failed() -> void:
-	leave("连接失败")
+	if state == State.CONNECTING:
+		leave("连接失败，请检查房主地址、局域网与 UDP %d。" % port)
 
 func _lost() -> void:
-	leave("房主已退出或连接中断")
+	if not server and state != State.HOME:
+		leave("房主已退出或连接中断，请确认房间后重试。")
 
 func _departed(id: int) -> void:
+	pending.erase(id)
 	if not server or id != guest:
 		return
 	var keep := seats[0]
@@ -102,14 +145,16 @@ func _hello(version: int, build: String) -> void:
 	elif guest != 0:
 		_reject.rpc_id(id, "房间已满")
 	else:
+		pending.erase(id)
 		guest = id
+		_mark("handshake")
 		notice = ""
 		_publish()
 
 @rpc("authority", "call_remote", "reliable")
 func _reject(reason: String) -> void:
-	leave(reason)
-	rejected.emit(reason)
+	if state == State.CONNECTING:
+		leave(reason)
 
 func local_index() -> int:
 	return 0 if server else 1
@@ -133,9 +178,10 @@ func _apply(index: int, action: String, value: int) -> void:
 			seats[index] = value
 			ready_flags[index] = false
 		elif action == "ready" and seats[index] != 0 and guest != 0:
-			ready_flags[index] = not ready_flags[index]
+			ready_flags[index] = bool(value)
 			if ready_flags[0] and ready_flags[1]:
 				state = State.COUNTDOWN
+				_mark("both_ready")
 				countdown = 3
 				tick_at = Time.get_ticks_msec() + 1000
 		else:
@@ -152,11 +198,22 @@ func _apply(index: int, action: String, value: int) -> void:
 	_publish()
 
 func _process(_delta: float) -> void:
-	if server and state == State.COUNTDOWN and Time.get_ticks_msec() >= tick_at:
+	var now := Time.get_ticks_msec()
+	if state == State.CONNECTING and now - started >= CONNECT_MS:
+		leave("连接超时，请检查地址、同网段与 UDP %d。" % port)
+		return
+	if not server:
+		return
+	for id: int in pending.keys():
+		if now >= pending[id]:
+			pending.erase(id)
+			multiplayer.multiplayer_peer.disconnect_peer(id)
+	if state == State.COUNTDOWN and now >= tick_at:
 		countdown -= 1
 		tick_at += 1000
 		if countdown == 0:
 			state = State.RUNNING
+			_mark("ride_ready")
 		_publish()
 
 func _publish() -> void:
@@ -168,6 +225,12 @@ func _publish() -> void:
 func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, total: int, side: int) -> void:
 	if server or state == State.HOME:
 		return
+	if state == State.CONNECTING:
+		_mark("handshake")
+	elif state == State.LOBBY and stage == State.COUNTDOWN:
+		_mark("both_ready")
+	elif state == State.COUNTDOWN and stage == State.RUNNING:
+		_mark("ride_ready")
 	guest = multiplayer.get_unique_id()
 	state = stage
 	seats.assign(roles)
