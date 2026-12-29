@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1a20">
+<title>BigBike · 山地速降计时赛</title>
+<link rel="icon" href="assets/peak.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8.5q3 3.5 0 7M19 5q6 7 0 14"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+<symbol id="shrink" viewBox="0 0 24 24"><path d="M10 4v6H4m10-6v6h6m0 4h-6v6m-4 0v-6H4"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></symbol>
+<symbol id="prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+<symbol id="go" viewBox="0 0 24 24"><path stroke-width="3" stroke-linejoin="miter" d="M3 5l7 7-7 7M13 5l7 7-7 7"/></symbol>
+<symbol id="gamepad" viewBox="0 0 24 24"><path d="M8 6h8q4 0 5 5l1 5q0 6-6 0H8q-6 6-6 0l1-5q1-5 5-5ZM6 11h4m-2-2v4m7-1h.2m2.5-2h.2"/></symbol>
+<symbol id="trophy" viewBox="0 0 24 24"><path d="M6.5 4H18c0 7-1.5 11-6 11S6.5 11 6.5 4ZM6 6H2q0 6 6 6M18 6h4q0 6-6 6M12 15v5m-4 0h8"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4q4-2 8 0t8 0v10q-4 2-8 0t-8 0"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+</defs></svg>
+<main>
+<canvas id="scene" hidden></canvas>
+<section id="home">
+ <div class="cover"></div>
+ <div class="brand"><img src="assets/peak.svg" alt="">山地速降<span></span>计时挑战</div>
+ <div class="intro">
+  <h1><img src="assets/bigbike.svg" alt="BigBike"></h1>
+  <div class="actions">
+   <button class="primary" id="start">开始骑行<svg><use href="#go"/></svg></button>
+   <button id="guide"><svg><use href="#gamepad"/></svg>操作指南</button>
+  </div>
+ </div>
+ <footer>
+  <div class="tracks">
+   <button class="round" id="left" aria-label="上一条赛道"><svg><use href="#prev"/></svg></button>
+   <div aria-live="polite"><div class="label" id="number"></div><strong id="course"></strong><span id="length"></span></div>
+   <svg id="profile" viewBox="0 0 144 42" aria-hidden="true"></svg>
+   <button class="round" id="right" aria-label="下一条赛道"><svg><use href="#next"/></svg></button>
+  </div>
+  <div class="record"><svg><use href="#trophy"/></svg><div><div class="label">个人最佳</div><b id="best"></b></div></div>
+ </footer>
+</section>
+<div class="tools">
+ <button class="round" id="audio" aria-label="关闭音效"><svg><use href="#sound"/></svg></button>
+ <button class="round" id="fullscreen" aria-label="全屏"><svg><use href="#expand"/></svg></button>
+ <button class="round" id="pauseBtn" aria-label="暂停" hidden><svg><use href="#pause"/></svg></button>
+</div>
+<section id="race" hidden>
+ <div class="stats"><div id="timer">00:00.00</div><div id="speed"></div></div>
+ <div class="progress"><div><span id="stage"></span><span id="distance"></span></div><div class="line"><i id="bar"></i></div><svg><use href="#flag"/></svg></div>
+ <div id="notice" hidden></div>
+ <div id="hint"><span>按住 <kbd>↑</kbd> 或 <kbd>W</kbd> 踩踏出发</span><span>按住右下角的加速键出发</span></div>
+ <div class="keys"> <kbd>↑</kbd> 加速　<kbd>↓</kbd> 刹车　<kbd>←</kbd> <kbd>→</kbd> 调姿　<kbd>空格</kbd> 跳跃　<kbd>R</kbd> 重来　<kbd>Esc</kbd> 暂停</div>
+ <div class="touch">
+   <button data-key="ArrowLeft" aria-label="后仰">↶</button><button data-key="ArrowRight" aria-label="前倾">↷</button>
+   <button data-key="Space">跳跃</button><button data-key="ArrowDown">刹车</button><button data-key="ArrowUp">加速</button>
+ </div>
+</section>
+<dialog id="modal">
+ <button class="round" id="dismiss" aria-label="关闭"><svg><use href="#close"/></svg></button>
+ <div class="label" id="eyebrow"></div><h2 id="title"></h2>
+ <div id="content"></div>
+ <div class="options"><button class="primary" id="accept"></button><button id="again">重新挑战</button><button id="back">返回主页</button></div>
+</dialog>
+</main>
+<script src="physics.js"></script>
+<script src="scene.js"></script>
+<script src="game.js"></script>
+</body></html>

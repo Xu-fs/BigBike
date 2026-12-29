@@ -1,0 +1,17 @@
+# BigBike 美术素材
+
+使用内置 image_gen 生成。第二张仅引用第一张的配色与画风。
+
+## cover.png
+
+Use case: stylized-concept
+Asset type: full-bleed landscape 16:9 cover artwork, for an original premium downhill mountain bicycle game. Artwork ONLY, absolutely no text or UI.
+Primary request: A breathtaking alpine downhill jump at sunset. One large adult downhill mountain bike rider airborne traveling toward the right over a rocky forest trail. Right-facing dynamic side view, strong thrilling low angle slight 3/4, rider crouching over bars in an athletic attack posture, elbows bent, vivid bright vermilion orange racing jacket, black pants, orange and black full face MTB helmet and reflective goggles, gloves. Beautifully accurate full suspension enduro mountain BICYCLE with slim bright orange-red frame, silver spokes, disc brakes, black knobby bicycle tires, suspension fork, pedals and chain, both wheels completely visible. No motor, no motorbike. Front wheel slightly higher than rear. Debris and bits of dirt trailing behind.
+Composition critical: Wide cinematic 16:9. Keep the WHOLE RIDER AND BIKE ON THE RIGHT HALF, centered at x=73%, occupying x=51%-95%, y=13%-76%. Leave LEFT 45% as clean, low contrast DARK deep petrol blue pine forest and dark atmospheric mountainside, shadowy negative space for separate title overlay later. A huge bright soft golden setting sun behind bike on right in creamy warm apricot sky, pale sunlit jagged alpine peaks with snow, layers of misty blue spruce forest and valley recede into air. Tall dark fir silhouettes frame the left and far right edges. Deep shadowy petrol navy rocky dirt takeoff ramp at bottom silhouetted with orange rim highlights, bottom edge dark.
+Style: highly art-directed premium illustrated action sports poster, sharp and cinematic, richly hand painted angular ink shapes and sophisticated graphic cel shading, atmospheric painterly depth, flecks of dry brush and fine grain, bold contrast, rim lighting, deep midnight teal shadows, fiery orange accents, golden warm cream light. Strong iconic silhouette and clear detail on bike. Full bleed to every edge. No border, no text, no type, no letters, no logo, no watermark.
+
+## alpine.png
+
+Use case: stylized-concept
+Asset type: full bleed ultra wide 2.5:1 panoramic side-scrolling alpine background layer for a premium illustrated mountain bike game. Use the reference only for style, lighting and palette. A clean new landscape, NO bike, NO rider, NO foreground anywhere. We see only the distant scenery behind the action.
+Scene: Glorious vast alpine mountain range at golden hour, pastel apricot sky, painterly elongated wispy golden clouds, pale buttery yellow sun at x=65%,y=32%, staggered jagged peaks of rocky snow striped mountains, warm orange alpenglow on the illuminated faces, blue slate facets in shadow. Peaks begin 22-40 percent down. Below them layer after layer of soft, increasingly misty blue and turquoise evergreen alpine mountain ridges descending toward a luminous hazy valley, light peach and pale turquoise mist filling entire lower half of frame. Let the whole lower half stay bright and airy for reading dark player silhouette overlaid later. No foreground trees, no dark edges, no road, no rocks up close, no flowers, no humans, no bike, no text or graphics. Same sharp cinematic hand-painted angular strokes, sophisticated graphic cel shading, fine grain and atmospheric depth as the distant mountains in the supplied reference. Detailed and beautiful, horizontal composition, edge-to-edge vista.

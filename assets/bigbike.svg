@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 542 152">
+ <defs>
+ <path id="b" fill-rule="evenodd" d="M0 0H66L77 11V51L65 63 77 73V117L64 130H0ZM28 24V52H45L49 48V27L46 24ZM28 76V106H46L49 103V79L46 76Z"/>
+ <path id="i" d="M0 0H28V130H0Z"/>
+ <filter id="dust" x="0" y="0" width="100%" height="100%">
+ <feTurbulence baseFrequency=".42 .63" numOctaves="3" seed="5" result="base"/>
+ <feColorMatrix in="base" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  13 0 0 0 -8.45"/>
+ </filter>
+ <mask id="print"><rect width="542" height="152" fill="white"/><rect width="542" height="152" filter="url(#dust)"/><path d="M8 122l119-17-120 13M393 33l186-21-187 19M205 93l36-5-36 6M562 120l-101 14 118-13" fill="black"/></mask>
+ </defs>
+ <g mask="url(#print)">
+ <g transform="translate(39 11) skewX(-15)" fill="#fff9e9">
+ <use href="#b"/><use href="#i" x="84"/>
+ <path d="M132 0H189L200 11V43H171V28L168 24H152L148 28V102L152 106H168L172 102V80H158V56H200V118L188 130H132L120 118V12Z"/>
+ <g fill="#ff5a1d"><use href="#b" x="211"/><use href="#i" x="295"/>
+ <path d="M331 0H360V53L388 0H420L384 62 403 130H372L360 78V130H331ZM426 0H497V25H455V51H489V76H455V105H497V130H426Z" transform="translate(0)"/>
+ </g></g></g></svg>

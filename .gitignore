@@ -1,0 +1,26 @@
+# Local packages, exported games and tool caches
+/BigBike-Demo.zip
+/BigBike-Prompts.zip
+.godot/
+.import/
+builds/
+dist/
+*.app/
+*.exe
+*.pck
+*.dmg
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+export_credentials.cfg
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
