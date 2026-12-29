@@ -13,6 +13,8 @@ var ready_flags: Array[bool] = [false, false]
 const RideControls = preload("res://ride/ride_controls.gd")
 const Partner = preload("res://ride/practice_partner.gd")
 const Drill = preload("res://ride/practice_drill.gd")
+const Records = preload("res://ride/practice_records.gd")
+var records := Records.new()
 var drill := Drill.new()
 var practice := false
 var _paused_velocity := Vector3.ZERO
@@ -165,6 +167,7 @@ func start_practice() -> void:
 	started = Time.get_ticks_msec()
 	server = true
 	practice = true
+	records.open(layout)
 	resume_key = ""
 	notice = ""
 	state = State.LOBBY
@@ -559,6 +562,8 @@ func _physics_process(_dt: float) -> void:
 					bike.brakes[seats[0]-1], run.votes[0] > 0, drill.mode == Drill.STOP)
 			streams[i].drain(Time.get_ticks_msec(),bike.frames,_scheduled.bind(i))
 		var cause := run.advance(bike)
+		if practice and drill.mode == Drill.FULL:
+			drill.ticks += 1
 		if practice and drill.mode != Drill.FULL and cause.is_empty():
 			drill.advance(run, bike, seats[0]-1)
 			if not drill.result.is_empty():
@@ -571,6 +576,8 @@ func _physics_process(_dt: float) -> void:
 			bike.set_physics_process(false)
 	sample = snapshot()
 	if run.finished:
+		if practice and (drill.mode == Drill.FULL or drill.passed):
+			records.record(drill.mode, seats[0], assist, drill.ticks)
 		_event("finish")
 	elif attempt!=old_attempt:
 		_event("reset")

@@ -281,9 +281,13 @@ def practice(player):
     capture('complete')
     player.send('click 再练一次')
     player.wait(state=2, drill=1, settled=0)
+    capture('personal-best')
+    records = json.loads((player.path/'practice-v1.json').read_text(encoding='utf-8'))
+    row, = records['records'].values()
+    assert row['best'] == row['first'] == row['last'] > 0 and row['wins'] == 1, row
     player.send('click 退出练习')
     player.wait(state=0, drill=0, authority=False)
-    print('PASS drill selector, relay, single result, retry')
+    print('PASS drill selector, relay, single result, retry, personal best')
     assert not (player.path/'progress.json').exists()
     print('PASS practice, swap, AI relay, brakes, vote, pause, resume, separate progress')
 

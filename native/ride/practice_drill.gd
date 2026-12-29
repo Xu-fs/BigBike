@@ -26,7 +26,9 @@ var _held := false
 var _start_gate := 0
 
 func prepare(run: Run, leg: int) -> void:
-	ticks = 0
+	# Full-course timing spans checkpoint respawns. Drills time each attempt.
+	if mode != FULL:
+		ticks = 0
 	result = ""
 	passed = false
 	lean_held = false

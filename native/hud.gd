@@ -117,13 +117,24 @@ func _practice_menu(side: int) -> void:
 		_label(Drill.TASKS[n], 266, 15, GREY)
 	var level: String = ["关闭","标准","入门"][room.assist]
 	_label("辅助 · " + level + ("" if room.paused else "   B 切换"), 296, 15, ORANGE)
-	_label("左脚先踩，换脚时松开空格" if room.paused else "选择你控制的一侧，AI 负责另一侧", 325, 17)
+	var completed := room.records.completed(side, room.assist)
+	_label("专项 %d / %d" % [completed, Drill.TITLES.size()-1], 296, 15, COLORS[side], 286)
+	var best := room.records.lookup(n, side, room.assist)
+	var summary := "选择你的腿位，AI 负责另一侧"
+	if room.records.error:
+		summary = room.records.error
+	elif best:
+		summary = "最佳 %.2f 秒    ·    上次 %.2f 秒    ·    %d 次" % [best.best/60.0, best.last/60.0, best.wins]
+	_label(summary, 325, 15, WHITE)
 	for s in [1, 2]:
 		var btn := _button(("我 · " if side == s else "AI · ") + ROLE[s], 360,
 			room.act.bind("seat", s), side == s, 44 + (s-1)*171, 159)
 		btn.disabled = room.paused and side != s
 		if side == s:
 			btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
+	for i in range(1, Drill.TITLES.size()):
+		var finished := not room.records.lookup(i, side, room.assist).is_empty()
+		_bar(Vector2(44 + (i-1)*84, 467), Vector2(78, 4), COLORS[side] if finished else Color("253f48"))
 	_label("空格 踩踏    %s 压弯    S 制动    W 下压" % ("A" if side == 1 else "D"), 434, 16, GREY)
 	_button("继续练习" if room.paused else "开始练习    →", 489, room.act.bind("ready", 1), true)
 
@@ -248,7 +259,14 @@ func _process(_delta: float) -> void:
 		replay.visible = f.done
 		net_status.text = "单人练习    我 %s · 有效 %d 次      AI %s · 有效 %d 次" % [key, f.valid[leg], "踩踏" if f.down[1] else "松开", f.valid[1-leg]]
 		if f.done:
-			net_status.text = "练习结束    ·    我的有效踩踏 %d 次    ·    AI 有效踩踏 %d 次" % [f.valid[leg], f.valid[1-leg]]
+			net_status.text = "本轮未通过    ·    个人纪录未改变"
+			if room.drill.mode == Drill.FULL or room.drill.passed:
+				var record := room.records.lookup(room.drill.mode, leg+1, room.assist)
+				net_status.text = room.records.comparison(room.drill.ticks)
+				if record and not room.records.error and record.wins > 1:
+					net_status.text += "    ·    最佳 %.2f 秒    ·    首次 %.2f 秒" % [record.best / 60.0, record.first / 60.0]
+				elif record and not room.records.error:
+					net_status.text += "    ·    已保存%s成绩，下次挑战个人最佳" % ROLE[leg+1]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := Guide.section(room.layout, f.gate, m, f.wet_stop)
@@ -257,9 +275,11 @@ func _process(_delta: float) -> void:
 	meter.size.x = 557 * Guide.progress(room.layout, f.gate, m)
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if room.practice:
+		var elapsed := room.drill.ticks / 60.0
 		controls.text = "%s 压弯    空格 踩踏    S 制动    W 下压    R 复位    Esc 暂停    H 提示" % ("A" if leg==0 else "D")
-		if room.drill.mode != Drill.FULL:
-			var elapsed := room.drill.ticks / 60.0
+		if room.drill.mode == Drill.FULL:
+			route.text = "%s    CP %02d    跌落 %d    %.1f 秒" % [section,f.cp,f.falls,elapsed]
+		else:
 			var prompt := room.drill.guidance(f, room.layout, leg, room.assist == 2) if hints else "专项练习"
 			route.text = "%s    ·    %.1f 秒" % [prompt, elapsed]
 			meter.size.x = 557 * room.drill.progress(f, room.layout)
@@ -272,6 +292,9 @@ func _process(_delta: float) -> void:
 				return
 	if f.done:
 		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
+		if room.practice:
+			cue.text += "    ·    %.2f 秒" % (room.drill.ticks / 60.0)
+			controls.text = "点击「再练一次」尝试刷新成绩，或换腿练习"
 		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
 		return
 	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"

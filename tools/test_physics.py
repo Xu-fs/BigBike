@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,10 +57,12 @@ def compare(folder):
 
 
 if __name__ == '__main__':
+    # Windows CI redirects stdout to a pipe that can default to cp1252.
+    sys.stdout.reconfigure(encoding='utf-8')
     with tempfile.TemporaryDirectory() as work:
         # course_modules instantiates the HUD. Export builds import only their staging copy.
         subprocess.run([GODOT, '--headless', '--path', ROOT / 'native', '--import',
                         '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
-        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules', 'practice'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules', 'practice', 'practice_records'):
             run(Path(work), test)
         compare(Path(work))

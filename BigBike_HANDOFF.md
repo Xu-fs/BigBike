@@ -2,14 +2,27 @@
 
 2026-12-30 · Godot 4.5.1 Standard · Windows / macOS · 协议 4
 
-## 当前进度 · 0.4.0-07 专项练习
+## 当前进度 · 0.4.0-08 练习计时与个人纪录
+
+- 在 [PracticeRecords](native/ride/practice_records.gd) 中按赛道配置、项目、腿位和辅助档保存首次、上次、最佳成绩与通过次数。四条进度线表示四个专项的完成情况。使用物理步数比较，界面显示到百分之一秒。全程复位保留累计时间，单项复位重新计时。
+- 本地成绩写入 `user://practice-v1.json`，先写临时文件再替换。文件损坏或遇到未知版本会保留原文件并提示。只有成功完成练习才会写入，失败、取消和正式联机不写练习纪录。并行启动多个游戏实例时，保存前会重读文件，但没有同时写入锁。
+- [读写回归](native/tests/practice_records.gd) 使用测试工具提供的临时目录。运行 `python3 tools/test_physics.py` 验证读写、文件损坏、比较与隔离。使用 `tools/build.sh 0.4.0-08 Release both` 构建，运行 `python3 tools/test_lan.py --app builds/0.4.0-08/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish`。Windows 的命令差异见[原生说明](native/README.md)。
+- 后续建议优先完善键盘与手柄的菜单导航、暂停和骑行操作，补齐手柄目前只能踩踏的限制。实机手柄、实体跨平台双机及公网仍需验证。保留两名玩家分别控制左右腿的核心机制，暂不进入 V0.5。
+
+### 验证记录
+
+macOS 通过 15 项回归、30/60/144 FPS 回放、Release 菜单及练习存档检查、四种联机组合和互换房主两次全程。已检查单人结算及菜单纪录显示。双端生成相同源码摘要的压缩包。日志在本机 `builds/practice-03/`，Windows 原生结果按提交核对 [CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+
+[上一版 Windows 流水线](https://github.com/p1ggy929/BigBike/actions/runs/52590969747) 通过了 Debug 与 Release 验收，在打印已通过的专项中文结果时因 cp1252 编码中断。本次让测试工具以 UTF-8 输出，保留原有测试和错误判据。可用 `PYTHONIOENCODING=cp1252 python3 tools/test_physics.py` 复测。
+
+## 0.4.0-07 专项练习
 
 基础单人模式已在 `ccc2aae` 交付，[Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52589536231) 通过。本次继续使用松岭训练场和原有物理。进入「单人练习」后在项目两侧点箭头，默认全程，也可以直接选择轮踩接力、单圈压弯、湿地刹停、跳台落地。项目开始前可换腿和切换辅助档。按 R 从专项起点重新计时。详见[操作说明](native/README.md#四项专项练习)。
 
 - [PracticeDrill](native/ride/practice_drill.gd) 负责专项起点、计时、提示与通过标准。门序、腾空和落地由 CourseRun 认定。专项结束通过 `drill.passed` 区分成败，不能只看 `sample.done`。计时按 60 Hz 物理步计算，暂停和恢复倒计时不计入。
 - 单圈入门档仅在玩家按住自己一侧的转向键时调节转角，标准档及关闭档仍由玩家自行点按。湿地项目由玩家决定制动时机，跳台要求玩家本人下压与释放。专项不会进入双人会话，不改变联机消息或存档。
 - [专项回归](native/tests/practice.gd) 覆盖左右腿、选项循环、复位、暂停锁定、辅助与标准压弯、放弃刹车及未下压时判负。联机脚本额外用真实菜单和空格完成接力，再次练习后返回首页建房。
-- 下一项可分别记录各专项的首次完成、用时和个人最佳。应按赛道、腿位和辅助档隔离，并保留玩家的双人存档。实机手柄、两台实体电脑跨平台互联和公网尚待验证。
+- 实机手柄、两台实体电脑跨平台互联和公网尚待验证。
 
 复测时设置 GODOT，运行 `python3 tools/test_physics.py`、`tools/build.sh 0.4.0-07 Release both` 和 `python3 tools/test_lan.py --app builds/0.4.0-07/Release/macos/BigBike.app/Contents/MacOS/BigBike --finish`。Windows 使用对应的 PowerShell 脚本和 exe。
 

@@ -23,6 +23,12 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 | 湿地刹停 | 到达湿木板的刹停区后按住 S。AI 等你发起刹车，冲出区域则需要重试。 |
 | 跳台落地 | 坡前按住 W 下压，骑上斜坡后、越过坡唇前松开。经过腾空再落地才算完成。 |
 
+### 个人纪录
+
+全程与四项专项分别计时。全程跌落或复位后继续累计，专项重试从零开始。暂停和倒数不计时。通过后显示本次用时，若刷新纪录会显示快了多少。再次选项时能看到个人最佳、上次成绩和通过次数。腿位下的四段进度依次对应轮踩、压弯、刹停、跳台。
+
+按赛道配置、项目、左右腿和辅助档区分成绩。只有成功完成才更新 `user://practice-v1.json`，与联机进度 `user://progress.json` 分开。文件损坏或版本不兼容时会提示并保留原文件，仍可练习。成绩只保存在当前电脑。
+
 ## 调整赛道与扩展模块
 
 在 Godot 里打开 `main.tscn`，选中根节点 BigBike。检查器的 Layout 指向 [松岭训练场配置](levels/pine_ridge.tres)。复制该资源并把副本拖入 Layout，可以独立调整两圈半径、每圈门数、碎石与湿木板区间、跳台和终点位置。两台电脑需使用同一份场景和配置。
@@ -71,14 +77,14 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.4.0-07 Release windows
+./tools/build.ps1 0.4.0-08 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.4.0-07 Release both
+tools/build.sh 0.4.0-08 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。

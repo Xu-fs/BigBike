@@ -24,6 +24,7 @@ func launch(room: Room) -> void:
 func run() -> void:
 	root.add_child(Room.Park.new())
 	var room := Room.new()
+	room.records.path = "" # In-memory profile. Never read or write a player's records.
 	root.add_child(room)
 	await physics_frame
 	room.start_practice()
@@ -56,8 +57,10 @@ func run() -> void:
 	check(not room.paused and room.attempt == 2, "resume")
 	check(velocity.length() > 0.5 and room.bike.linear_velocity.is_equal_approx(velocity), "preserve momentum")
 	room.act("reset", 1)
+	var previous_time := room.drill.ticks
 	for tick in 5:
 		await physics_frame
+	check(room.drill.ticks > previous_time, "full timer survives reset")
 	check(room.sample.attempt == 3 and room.strokes == 0 and room.sample.votes == 0, "AI votes once")
 	room.leave()
 	for side in 2:
@@ -98,6 +101,8 @@ func ride(room: Room, side: int) -> void:
 	room.act("reset", 1)
 	await physics_frame
 	check(room.settlements == 1 and room.bike.freeze, "one settlement")
+	var record := room.records.lookup(Drill.FULL, side+1, room.assist)
+	check(record.get("wins") == 1 and record.get("best") == room.drill.ticks, "full result once")
 
 func exercise(room: Room, side: int, mode: int, correct: bool, assist := 2) -> void:
 	room.start_practice()
@@ -108,6 +113,7 @@ func exercise(room: Room, side: int, mode: int, correct: bool, assist := 2) -> v
 		room.cycle_drill(1)
 	room.act("seat", side+1)
 	room.act("assist", assist)
+	var before := room.records.lookup(mode, side+1, assist)
 	launch(room)
 	var cp: int = [0, 0, side, 2, 3][mode]
 	check(room.run.checkpoint == cp and room.sample.meters == room.layout.spawn_distance(cp), "drill spawn")
@@ -140,6 +146,10 @@ func exercise(room: Room, side: int, mode: int, correct: bool, assist := 2) -> v
 		" ticks=",room.drill.ticks," m=",room.sample.meters," gate=",room.run.gate)
 	check(room.sample.done and room.drill.passed == correct and room.settlements == 1, "drill result")
 	check(not room.drill.result.is_empty(), "actionable result")
+	var after := room.records.lookup(mode, side+1, assist)
+	check(after.get("wins", 0) == before.get("wins", 0) + int(correct), "only passes count")
+	if not correct:
+		check(after == before, "failed drill preserves best")
 	room.repeat_practice()
 	check(room.drill.mode == mode and room.drill.result.is_empty(), "retry selection")
 	room.leave()
