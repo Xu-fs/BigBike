@@ -1,0 +1,47 @@
+name: BigBike Windows smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['native/**', 'tools/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install verified Godot 4.5.1 and Windows templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable/Godot_v4.5.1-stable'
+          function Get-Archive($suffix,$path,$checksum) {
+            curl.exe -fsSL --retry 3 -o $path "$base$suffix"
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $path).Hash -ne $checksum) { throw 'Download failed verification' }
+          }
+          Set-Location $env:RUNNER_TEMP
+          Get-Archive '_win64.exe.zip' 'editor.zip' 'defccc78669e644861b4247626b01ae362cd9f23975edf19c8bfd2eb1f6a1783'
+          Get-Archive '_export_templates.tpz' 'templates.tpz' '1998af37f1387684e2c211cdb483daf492fc64dc6b12096bddcdca25b6910c86'
+          Expand-Archive editor.zip -DestinationPath editor
+          $dest = "$env:APPDATA/Godot/export_templates/4.5.1.stable"
+          New-Item -ItemType Directory -Force -Path $dest
+          tar.exe -xf templates.tpz -C $dest --strip-components 1 'templates/windows_*x86_64*.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Missing Windows templates' }
+          "GODOT=$env:RUNNER_TEMP/editor/Godot_v4.5.1-stable_win64.exe" >> $env:GITHUB_ENV
+      - name: Build and boot Windows x64 without an editor
+        shell: pwsh
+        run: |
+          $env:BB_OUT = "$env:RUNNER_TEMP/双端 验证"
+          ./tools/build.ps1 "ci-$env:GITHUB_RUN_NUMBER" Debug windows
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $dir = "$env:BB_OUT/ci-$env:GITHUB_RUN_NUMBER/Debug/windows"
+          Get-Content "$dir/manifest.json"
+          $app = "$dir/BigBike.exe"
+          $p = Start-Process $app -ArgumentList '--headless','--quit-after','10','--log-file','boot.log' -WorkingDirectory $dir -PassThru -Wait
+          Get-Content "$dir/boot.log"
+          if ($p.ExitCode -ne 0 -or !(Select-String 'BIGBIKE scene ready' "$dir/boot.log") -or (Select-String 'ERROR:' "$dir/boot.log")) { throw 'Windows boot failed' }
+          if (Test-Path tools/test_lan.py) { python tools/test_lan.py --app $app }
