@@ -60,7 +60,8 @@ def build(args):
         info = src / 'build_info.gd'
         content = info.read_text(encoding='utf-8')
         protocol = int(re.search(r'const PROTOCOL := (\d+)', content)[1])
-        info.write_text(content.replace('"dev"', json.dumps(args.version)), encoding='utf-8')
+        # Keep LF even when the host's text writer defaults to CRLF.
+        info.write_bytes(content.replace('"dev"', json.dumps(args.version)).encode('utf-8'))
         digest = hashlib.sha256()
         for f in sorted(src.rglob('*'), key=lambda p: p.as_posix()):
             if f.is_file():
