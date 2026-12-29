@@ -131,6 +131,15 @@ def lap(a, b, side):
             player.wait()
             dst = args.capture_dir / f'{a.path.name}-side{side}-{player.path.name}.png'
             shutil.copyfile(player.path/'ride.png', dst)
+    start = int(a.wait()['stamp']) + 500
+    for c in [a,b]:
+        c.send(f'timed {start}')
+    for c in [a,b]:
+        c.wait(count=10, down=[False,False])
+    time.sleep(.45)
+    left,right = a.wait(),b.wait()
+    assert left['valid']==right['valid'] and max(left['valid'])<=5 and min(left['valid'])>1
+    print('FAIR',a.path.name,side,'valid_with_warmup',left['valid'],right['valid'],'RTT_ms',left['rtt'],right['rtt'])
     if args.finish and side == (1 if a.path.name == 'one' else 2):
         a.send('reset')
         for c in [a,b]:
@@ -164,6 +173,44 @@ def lap(a, b, side):
             assert s['gate']==24 and s['landed'] and s['jumps']>=1 and s['wet'] and s['falls']==1
             assert s['attempt']==3 and s['cp']==4 and min(s['valid'])>1
         assert runs[0]['valid']==runs[1]['valid']
+        a.send('finish_again')
+        a.wait(settled=1)
+        time.sleep(.2)
+        b.wait(settled=1)
+        print('PASS exactly one settlement', a.path.name)
+    if a.path.name=='one' and side==2:
+        # Start the outage from rest so coasting past the missed-gate boundary
+        # cannot introduce an unrelated respawn during the silence interval.
+        for c in [a,b]:
+            c.send('reset')
+        for c in [a,b]:
+            c.wait(attempt=2, count=0, valid=[0,0])
+        b.send('key 1')
+        b.wait(local=True)
+        a.wait(down=[False,True])
+        b.send('mute 1')
+        a.wait(timeout=1.3, state=4, down=[False,False])
+        for c in [a,b]:
+            c.wait(state=2, paused=True, flags=[False,False])
+        b.send('mute 0')
+        b.send('drop')
+        b.wait(state=0)
+        old = a.wait(guest=0,state=2,paused=True)
+        b.send('retry')
+        new = b.wait(state=2,paused=True,role=[2,1],attempt=2)
+        assert old['valid']==new['valid'] and old['cp']==new['cp'] and old['meters']==new['meters']
+        for c in [a,b]:
+            c.send('ready')
+        for c in [a,b]:
+            c.wait(state=4,attempt=3,role=[2,1],down=[False,False],local=False)
+        a.send('leave')
+        a.wait(state=0)
+        b.wait(state=0)
+        for c in [a,b]:
+            progress = json.loads((c.path/'progress.json').read_text())
+            assert progress['attempt']==3
+        print('PASS unload, pause, reconnect, roles, full state, ready again, saved progress')
+        return
     b.send('click 离开房间')
     b.wait(state=0)
     a.wait(guest=0,state=2,count=0)

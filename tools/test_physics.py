@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run(folder, name, fps=60):
     log = folder / f'{name}{fps}.log'
     cmd = [os.environ.get('GODOT', 'godot'), '--path', ROOT / 'native', '--log-file', log,
-           '--fixed-fps', str(fps), '--quit-after', '20000', '--script', f'res://tests/{name}.gd']
+           '--fixed-fps', str(fps), '--quit-after', '80000', '--script', f'res://tests/{name}.gd']
     if name == 'rates' and os.environ.get('BB_DRAW') == '1':
         cmd += ['--disable-vsync', '--resolution', '480x270']
     else:
@@ -21,9 +21,13 @@ def run(folder, name, fps=60):
     data = log.read_text(encoding='utf-8', errors='replace')
     if result.returncode or 'ERROR:' in data or 'FAIL ' in data:
         raise RuntimeError(data[-2400:])
+    if name == 'network':
+        rows = (folder / 'contact.csv').read_text().splitlines()
+        assert len(rows)==61 and all(row.split(',')[9]=='0' for row in rows[1:])
+        print('Network worst conditions', rows[-5], rows[-1])
     if name != 'rates':
         print('PASS', name)
-        if name in ('turn', 'brake', 'recovery', 'comfort'):
+        if name in ('turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network'):
             print(data.strip())
     return [json.loads(line[5:]) for line in data.splitlines() if line.startswith('RATE ')]
 
@@ -52,6 +56,6 @@ def compare(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as work:
-        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network'):
             run(Path(work), test)
         compare(Path(work))

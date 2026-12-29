@@ -1,0 +1,4 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+BB attempt=1 cp=0 cause=test t_ms=91 elapsed_ms=91
+attempts=[1, 1] held=[1.0, 0.0] mid_deg=360.0 settlements=1

@@ -1,0 +1,34 @@
+PASS version, full, cycles 10 join_ms [42, 29, 29, 37, 29, 45, 22, 46, 37, 30] median 33.5 nodes [1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911]
+FAIR one 1 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 6.4 7.8
+PASS joint reset and stale guest packet one
+CP 1 one attempt 2.0 gate 12.0 falls 0.0
+CP 1 two attempt 2.0 gate 12.0 falls 0.0
+CP 2 one attempt 2.0 gate 24.0 falls 0.0
+CP 2 two attempt 2.0 gate 24.0 falls 0.0
+CP 3 one attempt 2.0 gate 24.0 falls 0.0
+CP 3 two attempt 2.0 gate 24.0 falls 0.0
+CP 4 one attempt 3.0 gate 24.0 falls 1.0
+CP 4 two attempt 3.0 gate 24.0 falls 1.0
+FINISH one {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 9.0], 'events': ['takeoff 3/321 74.78m', 'land 3/343 76.85m']}
+FINISH two {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 9.0], 'events': ['takeoff 3/322 74.87m', 'land 3/344 76.94m']}
+PASS exactly one settlement one
+PASS one host side 1 countdown, collision, independent camera, pedals, reset
+FAIR one 2 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 6.5 6.7
+PASS unload, pause, reconnect, roles, full state, ready again, saved progress
+FAIR two 1 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 8.8 6.6
+PASS two host side 1 countdown, collision, independent camera, pedals, reset
+FAIR two 2 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 10.4 10.6
+PASS joint reset and stale guest packet two
+CP 1 two attempt 2.0 gate 12.0 falls 0.0
+CP 1 one attempt 2.0 gate 12.0 falls 0.0
+CP 2 two attempt 2.0 gate 24.0 falls 0.0
+CP 2 one attempt 2.0 gate 24.0 falls 0.0
+CP 3 two attempt 2.0 gate 24.0 falls 0.0
+CP 3 one attempt 2.0 gate 24.0 falls 0.0
+CP 4 two attempt 3.0 gate 24.0 falls 1.0
+CP 4 one attempt 3.0 gate 24.0 falls 1.0
+FINISH two {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 10.0], 'events': ['takeoff 3/328 74.79m', 'land 3/345 76.14m']}
+FINISH one {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 10.0], 'events': ['takeoff 3/329 74.87m', 'land 3/345 76.14m']}
+PASS exactly one settlement two
+PASS two host side 2 countdown, collision, independent camera, pedals, reset
+PASS invalid address, timeout, retry, host exit, cancellation, repeated input, focus loss

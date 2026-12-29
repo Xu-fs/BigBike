@@ -1,0 +1,4 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+rtt=100.0 offset=500.36 {"apply_ms":1951,"due_ms":1950,"frame":120,"queue_ms":1948,"receive_ms":1948,"sample_ms":1900,"seq":1}
+[["pedal", 1000, 1, 4], ["pedal", 0, 2, 4]]

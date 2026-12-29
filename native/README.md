@@ -2,7 +2,11 @@
 
 安装 [Godot 4.5.1 Standard](https://godotengine.org/download/archive/4.5.1-stable/) 和匹配的 4.5.1.stable 导出模板。Windows 与 macOS 打开同一份 project.godot，用 F5 启动。命令行可从仓库根目录执行 `godot --path native`。右键拖动环绕，滚轮调节距离。
 
-V0.3 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
+V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
+
+## 连接恢复
+
+协议 4 要求两端使用同一构建。骑行面板显示本地踩踏、房主收包状态、有效次数与 RTT。短暂失联先卸力，持续失联会暂停。如已回到菜单，保持同一客户端，在 30 秒内重连同一房间。恢复原腿后双方重新准备。退出时在 Godot 用户目录写入 progress.json 进度摘要，不含重连凭据。公网匹配尚未开放。
 
 ## 操作与路线
 
@@ -27,14 +31,14 @@ V0.3 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.3.0-05 Release windows
+./tools/build.ps1 0.4.0-05 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.3.0-05 Release both
+tools/build.sh 0.4.0-05 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。
@@ -48,4 +52,4 @@ tools/build.sh 0.3.0-05 Release both
 
 ## 物理回归
 
-设置 GODOT 指向编辑器后执行 `python3 tools/test_physics.py`（Windows 使用 `python`）。在联机测试命令后追加 `--finish` 可让两个进程轮流当房主，分别跑完全程。详见 [V0.3 数据和复测步骤](../docs/qa/V0.3-05.md)。
+设置 GODOT 指向编辑器后执行 `python3 tools/test_physics.py`（Windows 使用 `python`）。在联机测试命令后追加 `--finish` 可让两个进程轮流当房主，分别跑完全程。详见 [V0.4 数据和复测步骤](../docs/qa/V0.4-05.md)。

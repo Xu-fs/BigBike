@@ -1,0 +1,4 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+BB attempt=1 cp=0 cause=start t_ms=95 elapsed_ms=95
+local=true applied=[1, 0] bounded_prediction=true

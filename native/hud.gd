@@ -17,6 +17,7 @@ var stripe := ColorRect.new()
 var running := false
 var stats: Label
 var cue: Label
+var net_status: Label
 var feedback: Label
 var route: Label
 var controls: Label
@@ -115,7 +116,7 @@ func refresh() -> void:
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label("双人协作    /    林间试车场", 158, 19, GREY)
-	_label("V0.3     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V0.4     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("右键拖动旋转视角    ·    滚轮缩放", 682, 14, GREY)
 	if home:
 		_label("局域网联机", 228, 27)
@@ -148,11 +149,11 @@ func refresh() -> void:
 			ips.mouse_filter = Control.MOUSE_FILTER_STOP
 		else:
 			_label("已连接    " + address.text, 264, 16, GREY)
-		_label("点击选择你控制的一侧", 321, 17)
+		_label("已暂停 · 原腿保留，请重新准备" if room.paused else "点击选择你控制的一侧", 321, 17)
 		for s in [1, 2]:
 			var pick := "我 · " if s == side else ("队友 · " if s == other else "")
 			var btn := _button(pick + ROLE[s], 360, room.act.bind("seat", 0 if side == s else s), s == side, 44 + (s-1)*171, 159)
-			btn.disabled = other == s
+			btn.disabled = room.paused or other == s
 			if side == s:
 				btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
 		var status := "队友已准备" if room.ready_flags[1-me] else "等待队友准备"
@@ -183,6 +184,8 @@ func _dashboard() -> void:
 	stats = _label("",62,24,WHITE,52)
 	route = _label("",99,17,GREY,52)
 	meter = _bar(Vector2(28,138),Vector2(0,5),ORANGE)
+	_bar(Vector2(28,143),Vector2(557,35),Color("091923d9"))
+	net_status = _label("",148,15,WHITE,52)
 	minimap = CourseMap.new()
 	minimap.position = Vector2(1007,99)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -201,6 +204,9 @@ func _process(_delta: float) -> void:
 	minimap.frame = f
 	minimap.queue_redraw()
 	var leg := room.seats[room.local_index()]-1
+	var waiting: bool = f.ack[room.local_index()] < room.local_seq
+	var key := "按下" if room.local_down else "松开"
+	net_status.text = "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms" % [key, "传输中" if waiting else "已收到",f.valid[leg],room.clock.rtt]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := "左圈  ·  蓝线" if f.gate < 12 else "右圈  ·  橙线"
@@ -229,6 +235,8 @@ func _process(_delta: float) -> void:
 		tip = "正在发力 · 踩到底再松开" if room.pressed[room.local_index()] else "已松开 · 等待换脚"
 	elif room.pressed[room.local_index()]:
 		tip = "松开，准备下一脚"
+	if not room.local_down and f.leg != leg and room.predict_leg(room.host_time())==leg:
+		tip = "即将换脚 · 可以提前按下"
 	if f.air:
 		tip = "腾空 · 等待轮胎接地"
 	elif f.braking:
@@ -238,6 +246,6 @@ func _process(_delta: float) -> void:
 	if f.votes > 0:
 		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
 	if f.tick < 120 and f.reason != "start":
-		tip = {"reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
+		tip = {"resume":"连接恢复","reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
 	cue.text = tip if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
 	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / 24    转把 %+.0f°    倾角 %+.0f°" % [f.gate,rad_to_deg(f.steer),rad_to_deg(f.roll)]

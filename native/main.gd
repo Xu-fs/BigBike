@@ -109,7 +109,7 @@ func _on_state() -> void:
 	_update_camera()
 
 func _process(delta: float) -> void:
-	var frame := room.sample
+	var frame := room.render_frame()
 	if not riding or frame.is_empty():
 		return
 	var weight := 1.0 if seen_attempt != frame.attempt else 1.0-exp(-28*delta)
@@ -119,7 +119,7 @@ func _process(delta: float) -> void:
 	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
 	$Rider.rotation.y = lerp_angle($Rider.rotation.y, frame.heading, weight)
 	$Rider.rotation.z = lerpf($Rider.rotation.z, frame.roll, weight)
-	$Rider.pose(lerpf($Rider.phase,frame.angle,weight))
+	$Rider.pose(frame.angle if weight==1.0 else lerp_angle($Rider.phase,frame.angle,weight))
 	for i in 2:
 		$Rider.wheels[i].basis = Basis(Vector3.UP,frame.steer if i==1 else 0.0) * Basis(Vector3.RIGHT,-frame.spin)
 		$Trail.show_contact(i,frame.points[i],debug_contacts and frame.loads[i]>0)

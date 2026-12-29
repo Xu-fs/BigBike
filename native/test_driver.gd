@@ -13,6 +13,18 @@ var token := -1
 var events: Array[String] = []
 var air_tick := 0
 var landed := false
+var replay_start := -1
+var edge := 0
+
+func timed_input() -> void:
+	var side: int = room.seats[room.local_index()]-1
+	# First four cycles of pair.json. Both processes use the host clock.
+	var tick: float = (room.host_time()-replay_start)*0.06
+	while edge<8 and tick >= (edge/2)*72 + side*36 + (edge%2)*35:
+		key_event(KEY_SPACE,edge%2==0)
+		edge += 1
+	if edge==8:
+		replay_start = -1
 
 func key_event(code: Key, held: bool) -> void:
 	var key := InputEventKey.new()
@@ -72,12 +84,20 @@ func _process(_delta: float) -> void:
 			"capture":
 				if DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(root.path_join("ride.png"))
+			"timed":
+				replay_start = int(cmd[1])
+				edge = 0
+			"mute": room.muted = cmd[1]=="1"
+			"drop": room._lost()
+			"finish_again":
+				for i in 10:
+					room._critical.rpc_id(room.guest,room.event_id,"finish",room.sample)
 			"reset":
 				key_event(KEY_R,true)
 				key_event(KEY_R,false)
 			"stale":
 				room.outgoing += 1
-				room._request.rpc_id(1,"pedal",1000,room.outgoing,room.attempt-1)
+				room._inputs.rpc_id(1,[PackedInt64Array([room.attempt-1,9999,room.host_time(),1000,0,0,0,0])])
 			"drive":
 				driving = true
 				events.clear()
@@ -113,9 +133,14 @@ func _process(_delta: float) -> void:
 				get_tree().quit()
 	if room.state != room.State.RUNNING:
 		driving = false
+		replay_start = -1
+	elif replay_start>=0:
+		timed_input()
 	elif driving:
 		ride()
 	var state := JSON.stringify({
+		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
+		"paused":room.paused, "local":room.local_down, "settled":room.settlements,
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),
 		"cp":room.sample.get("cp",0), "falls":room.sample.get("falls",0),
 		"jumps":room.sample.get("jumps",0), "events":events, "landed":landed,

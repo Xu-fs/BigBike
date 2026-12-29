@@ -1,0 +1,10 @@
+PASS version, full, cycles 10 join_ms [45, 43, 43, 52, 44, 44, 52, 52, 43, 43] median 44.0 nodes [1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911]
+FAIR one 1 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 16.2 8.4
+PASS one host side 1 countdown, collision, independent camera, pedals, reset
+FAIR one 2 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 13.8 9.5
+PASS unload, pause, reconnect, roles, full state, ready again, saved progress
+FAIR two 1 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 16.6 12.7
+PASS two host side 1 countdown, collision, independent camera, pedals, reset
+FAIR two 2 valid_with_warmup [4.0, 4.0] [4.0, 4.0] RTT_ms 17.0 16.1
+PASS two host side 2 countdown, collision, independent camera, pedals, reset
+PASS invalid address, timeout, retry, host exit, cancellation, repeated input, focus loss
