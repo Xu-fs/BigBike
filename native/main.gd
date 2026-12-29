@@ -2,6 +2,8 @@ extends Node3D
 
 @onready var camera: Camera3D = $Camera
 const Room = preload("res://session.gd")
+const Layout = preload("res://levels/park_layout.gd")
+@export var layout: Layout
 @onready var room: Room = $Session
 var chase := preload("res://chase.gd").new()
 var yaw := 1.03
@@ -12,6 +14,14 @@ var seen_attempt := 0
 var riding := false
 var distance := 3.52
 var elevation := 0.19
+
+func _enter_tree() -> void:
+	# Inject the same layout before either child builds colliders or starts a room.
+	if layout == null or not layout.validate():
+		push_error("Invalid BigBike course layout, using Pine Ridge")
+		layout = load(Room.Park.DEFAULT_PATH)
+	$Trail.layout = layout
+	$Session.layout = layout
 
 func _ready() -> void:
 	var hud := preload("res://hud.gd").new()

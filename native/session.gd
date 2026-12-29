@@ -10,11 +10,16 @@ var server := false
 var guest := 0
 var seats: Array[int] = [0, 0] # 0 = unassigned, 1 = left, 2 = right
 var ready_flags: Array[bool] = [false, false]
-var pressed: Array[bool] = [false, false]
+const RideControls = preload("res://ride/ride_controls.gd")
+var controls := RideControls.new()
+var pressed: Array[bool]:
+	get: return controls.pressed
 var countdown := 0
 var notice := ""
-var strokes := 0
-var last_side := 0
+var strokes: int:
+	get: return controls.strokes
+var last_side: int:
+	get: return controls.last_side
 var port := PORT
 var protocol := Info.PROTOCOL
 const Bike = preload("res://physics/bike.gd")
@@ -22,15 +27,11 @@ var bike: Bike
 const Park = preload("res://physics/park.gd")
 var attempt := 0
 var assist := 2
-var checkpoint := 0
-var gate := 0
-var falls := 0
-var votes: Array[int] = [0,0]
-var received: Array[int] = [-1,-1]
-var reason := ""
-var flight := 0
-var jumps := 0
-var wet_stop := false
+const CourseRun = preload("res://ride/course_run.gd")
+const ProgressStore = preload("res://ride/progress_store.gd")
+var layout: Park.Layout
+var run: CourseRun
+var received: Array[int] = [-1, -1]
 var sample := {}
 const SyncClock = preload("res://net/clock.gd")
 const Inputs = preload("res://net/inputs.gd")
@@ -85,22 +86,22 @@ func _notification(what: int) -> void:
 			act("crouch", 0)
 
 func _ready() -> void:
+	if layout == null:
+		layout = load(Park.DEFAULT_PATH)
+	_new_run()
 	multiplayer.connected_to_server.connect(_connected)
 	multiplayer.connection_failed.connect(_failed)
 	multiplayer.server_disconnected.connect(_lost)
 	multiplayer.peer_disconnected.connect(_departed)
 	multiplayer.peer_connected.connect(_pending)
 
-func _save_progress() -> void:
-	if sample.is_empty():
-		return
-	var path := "user://progress.json"
-	if "--bb-test" in OS.get_cmdline_user_args():
-		path = OS.get_environment("BB_QA_DIR").path_join("progress.json")
-	var file := FileAccess.open(path,FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify({"cp":checkpoint,"gate":gate,"attempt":attempt,
-			"falls":falls,"finished":sample.done,"valid":sample.valid}))
+func _new_run() -> void:
+	run = CourseRun.new(layout)
+	run.flight_event.connect(_on_flight)
+
+func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
+	var suffix := " air_ticks=%d" % air_ticks if air_ticks else ""
+	_mark("%s attempt=%d tick=%d m=%.2f%s" % [kind, attempt, tick, meters, suffix])
 
 func _reset_room() -> void:
 	paused = false
@@ -120,22 +121,16 @@ func _reset_room() -> void:
 	next_probe = 0
 	streams = [Inputs.new(), Inputs.new()]
 	assist = 2
-	checkpoint = 0
-	gate = 0
-	falls = 0
-	jumps = 0
-	wet_stop = false
+	_new_run()
 	attempt = 0
 	guest = 0
 	seats.assign([0, 0])
 	ready_flags.assign([false, false])
-	pressed.assign([false, false])
+	controls = RideControls.new()
 	countdown = 0
-	strokes = 0
-	last_side = 0
 
 func leave(message := "") -> void:
-	_save_progress()
+	ProgressStore.save(sample)
 	if server or message.is_empty():
 		resume_key = ""
 	state = State.HOME
@@ -325,51 +320,29 @@ func _apply(index: int, action: String, value: int, seq: int, token: int, schedu
 		if token != attempt or (not scheduled and seq <= received[index]) or not bike or bike.freeze:
 			return
 		received[index] = seq
-	if state == State.LOBBY:
-		if paused and action!="ready":
-			return
-		if action == "assist" and index==0 and value in [0,1,2]:
-			assist = value
-			ready_flags.fill(false)
-		elif action == "seat" and value in [0, 1, 2] and (value == 0 or value != seats[1-index]):
-			seats[index] = value
-			ready_flags[index] = false
-		elif action == "ready" and seats[index] != 0 and guest != 0:
-			ready_flags[index] = bool(value)
-			if ready_flags[0] and ready_flags[1]:
-				state = State.COUNTDOWN
-				_mark("both_ready")
-				countdown = 3
-				tick_at = Time.get_ticks_msec() + 1000
+		if action == "reset" and value == 1:
+			run.request_reset(index, bike.frames)
 		else:
-			return
-	elif state == State.RUNNING and action == "reset" and value == 1:
-		votes[index] = bike.frames + 300
+			controls.apply(bike, index, seats[index], action, value, seq)
+	elif state == State.LOBBY:
+		_apply_lobby(index, action, value)
+
+func _apply_lobby(index: int, action: String, value: int) -> void:
+	if paused and action!="ready":
 		return
-	elif state == State.RUNNING and action in ["lean","brake","crouch"] and value in [0, 1]:
-		if bike and not bike.freeze:
-			var side := seats[index]-1
-			if action == "lean":
-				bike.handling.lean_keys[side] = bool(value)
-			elif action == "crouch":
-				bike.crouch[side] = bool(value)
-			else:
-				bike.brakes[side] = bool(value)
-		return
-	elif state == State.RUNNING and action == "pedal" and value >= 0 and value <= 1000:
-		if not bike or bike.freeze:
-			return
-		var side := seats[index]-1
-		if seq <= bike.crank.serial[side]:
-			return
-		bike.crank.input(side, seq, value / 1000.0)
-		if pressed[index] == (value > 0):
-			return
-		pressed[index] = value > 0
-		if value > 0:
-			strokes += 1
-			last_side = seats[index]
-		return
+	if action == "assist" and index==0 and value in [0,1,2]:
+		assist = value
+		ready_flags.fill(false)
+	elif action == "seat" and value in [0, 1, 2] and (value == 0 or value != seats[1-index]):
+		seats[index] = value
+		ready_flags[index] = false
+	elif action == "ready" and seats[index] != 0 and guest != 0:
+		ready_flags[index] = bool(value)
+		if ready_flags[0] and ready_flags[1]:
+			state = State.COUNTDOWN
+			_mark("both_ready")
+			countdown = 3
+			tick_at = Time.get_ticks_msec() + 1000
 	else:
 		return
 	_publish()
@@ -377,7 +350,7 @@ func _apply(index: int, action: String, value: int, seq: int, token: int, schedu
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if paused and not guest and reserve_until and now>=reserve_until:
-		_save_progress()
+		ProgressStore.save(sample)
 		_reset_room()
 		notice = "重连等待结束，可重新选腿"
 		changed.emit()
@@ -409,16 +382,11 @@ func _process(_delta: float) -> void:
 		_publish()
 
 func _release_remote() -> void:
-	var side := seats[1]-1
 	var input: Inputs = streams[1]
 	input.queue.clear()
 	# Retain the prior state so a held key cannot create a fresh edge on return.
-	bike.crank.input(side, input.applied+1,0)
-	bike.handling.lean_keys[side] = false
-	bike.crouch[side] = false
-	bike.brakes[side] = false
-	pressed[1] = false
-	votes[1] = 0
+	controls.release(bike, 1, seats[1], input.applied + 1)
+	run.votes[1] = 0
 	unloaded = true
 
 func _pause() -> void:
@@ -427,9 +395,7 @@ func _pause() -> void:
 	bike.set_physics_process(false)
 	bike.freeze = true
 	ready_flags.fill(false)
-	pressed.fill(false)
-	votes.fill(0)
-	strokes = 0
+	run.votes.fill(0)
 	_clear_controls()
 	sample = snapshot()
 	notice = "骑行暂停，等待队友重新连接"
@@ -442,14 +408,7 @@ func _clear_controls() -> void:
 	local_seq = 0
 	streams = [Inputs.new(),Inputs.new()]
 	received.fill(-1)
-	bike.brakes.fill(false)
-	bike.crouch.fill(false)
-	bike.handling.lean_keys.fill(false)
-	bike.crank.held.fill(0.0)
-	bike.crank.serial.fill(-1)
-	bike.crank.released = true
-	bike.crank.pending = -1
-	bike.crank.result.fill("等待踩踏")
+	controls.suspend(bike)
 
 func _resume() -> void:
 	paused = false
@@ -461,7 +420,7 @@ func _resume() -> void:
 	bike.linear_velocity = Vector3.ZERO
 	bike.angular_velocity = Vector3.ZERO
 	bike.set_physics_process(true)
-	reason = "resume"
+	run.reason = "resume"
 	sample = snapshot()
 
 func predict_leg(now: int) -> int:
@@ -480,67 +439,24 @@ func spawn(cause: String) -> void:
 		bike.free()
 	attempt += 1
 	streams = [Inputs.new(), Inputs.new()]
-	reason = cause
-	flight = 0
-	votes.fill(0)
+	var distance := run.begin_attempt(cause)
 	received.fill(-1)
-	pressed.fill(false)
-	strokes = 0
-	last_side = 0
-	gate = mini(checkpoint,2) * Park.COUNT
+	controls = RideControls.new()
 	bike = Bike.new()
 	bike.cfg.assist = assist
 	add_child(bike)
-	bike.place([0, Park.CROSS, Park.CROSS, 57, 90][checkpoint],0,0,true)
+	bike.place(distance, 0, 0, true)
 	playback.clear(attempt)
 	sample = snapshot()
-	_mark("attempt=%d cp=%d cause=%s" % [attempt, checkpoint, reason])
+	_mark("attempt=%d cp=%d cause=%s" % [attempt, run.checkpoint, cause])
 
 func snapshot() -> Dictionary:
 	var f := bike.snapshot()
 	f.merge({"stamp":Time.get_ticks_msec(),"velocity":bike.linear_velocity,
 		"wheel_rate":f.speed/bike.cfg.radius, "down":pressed.duplicate(),"count":strokes,"last":last_side,
-		"ack":[streams[0].applied,streams[1].applied], "attempt":attempt, "cp":checkpoint, "gate":gate, "falls":falls, "jumps":jumps,
-		"reason":reason, "votes":2-votes.count(0), "wet_stop":wet_stop, "tick":bike.frames})
+		"ack":[streams[0].applied,streams[1].applied], "attempt":attempt, "tick":bike.frames})
+	run.write_frame(f, -bike.position.z)
 	return f
-
-func _advance_course() -> void:
-	var m := -bike.position.z
-	var grounded: bool = bike.loads.min()>0
-	for i in 2:
-		if votes[i] <= bike.frames:
-			votes[i] = 0
-	var crash := bike.position.y < -1.4 or bike.basis.y.y < 0.43 or absf(bike.handling.roll)>0.95
-	var missed := gate < 2*Park.COUNT and m>27
-	if crash or votes.min()>0 or missed:
-		falls += int(crash)
-		spawn("fall" if crash else ("miss" if missed else "reset"))
-		_publish()
-		return
-	if gate < 2*Park.COUNT:
-		var target := Park.gate(gate)
-		if grounded and bike.position.slide(Vector3.UP).distance_to(target) < 2.65:
-			gate += 1
-			checkpoint = gate / Park.COUNT
-	elif grounded:
-		if m >= 37 and m < 55 and bike.linear_velocity.length()<0.09 and bike.brakes.has(true):
-			wet_stop = true
-		if m >= 57:
-			checkpoint = maxi(checkpoint,3)
-		if m >= 90:
-			checkpoint = 4
-		if m >= Park.FINISH:
-			bike.freeze = true
-			bike.set_physics_process(false)
-	if bike.frames > 2 and bike.loads.max()==0:
-		if flight == 0:
-			_mark("takeoff attempt=%d tick=%d m=%.2f" % [attempt,bike.frames,m])
-		flight += 1
-	elif flight > 0:
-		if flight >= 3 and m > 73 and m < 89:
-			jumps += 1
-		_mark("landing attempt=%d tick=%d m=%.2f air_ticks=%d" % [attempt,bike.frames,m,flight])
-		flight = 0
 
 func _physics_process(_dt: float) -> void:
 	if state != State.RUNNING:
@@ -561,19 +477,24 @@ func _physics_process(_dt: float) -> void:
 			return
 		if gap>=350 and not unloaded:
 			_release_remote()
-	var old_cp := checkpoint
+	var old_cp := run.checkpoint
 	var old_attempt := attempt
 	if attempt > 0:
 		for i in 2:
 			streams[i].drain(Time.get_ticks_msec(),bike.frames,_scheduled.bind(i))
-		_advance_course()
+		var cause := run.advance(bike)
+		if not cause.is_empty():
+			spawn(cause)
+			_publish()
+		elif run.finished:
+			bike.freeze = true
+			bike.set_physics_process(false)
 	sample = snapshot()
-	sample.done = bike.freeze
-	if bike.freeze:
+	if run.finished:
 		_event("finish")
 	elif attempt!=old_attempt:
 		_event("reset")
-	elif checkpoint!=old_cp:
+	elif run.checkpoint != old_cp:
 		_event("checkpoint")
 	elif guest and Engine.get_physics_frames() % (60 / Playback.HZ) == 0:
 		_motion.rpc_id(guest,sample)
@@ -598,14 +519,7 @@ func _accept(frame: Dictionary) -> void:
 	if not playback.push(frame):
 		return
 	sample = frame
-	pressed.assign(frame.down)
-	strokes = frame.count
-	last_side = frame.last
-	checkpoint = frame.cp
-	falls = frame.falls
-	gate = frame.gate
-	jumps = frame.jumps
-	wet_stop = frame.wet_stop
+	controls.sync(frame.down, frame.count, frame.last)
 
 func render_frame() -> Dictionary:
 	if server or sample.is_empty() or sample.done:
@@ -645,9 +559,7 @@ func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, 
 		playback.clear(attempt)
 	seats.assign(roles)
 	ready_flags.assign(flags)
-	pressed.assign(inputs)
+	controls.sync(inputs, total, side)
 	countdown = seconds
-	strokes = total
-	last_side = side
 	notice = ""
 	changed.emit()

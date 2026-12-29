@@ -3,7 +3,6 @@ extends StaticBody3D
 # Horizontal distance in metres, then altitude. The repeated 76 m is a drop.
 const POINTS := [Vector2(-12,0), Vector2(16,0), Vector2(32,0.8), Vector2(44,2),
 	Vector2(50,2), Vector2(70,0.4), Vector2(76,0.4), Vector2(76,0), Vector2(145,0)]
-const FINISH := 100.0
 
 static func section(m: float) -> int:
 	for i in range(1, POINTS.size()):

@@ -116,10 +116,9 @@ func snapshot() -> Dictionary:
 		"heading": rotation.y, "roll": handling.roll, "steer": handling.steer,
 		"surface": surfaces[1], "braking": brakes.count(true),
 		"radius": handling.radius, "sliding": handling.sliding,
-		"meters": minf(Course.FINISH, -position.z), "pending": crank.pending,
+		"pending": crank.pending,
 		"angle": crank.angle, "rpm": 0.0 if freeze else crank.omega * 60 / TAU,
 		"spin": wheel_angle, "loads": loads.duplicate(), "points": points.duplicate(),
 		"leg": crank.next_leg(), "active": crank.active,
-		"valid": crank.accepted.duplicate(), "result": crank.result.duplicate(),
-		"done": -position.z >= Course.FINISH
+		"valid": crank.accepted.duplicate(), "result": crank.result.duplicate()
 	}

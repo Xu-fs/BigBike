@@ -131,11 +131,21 @@ def lap(a, b, side):
             player.wait()
             dst = args.capture_dir / f'{a.path.name}-side{side}-{player.path.name}.png'
             shutil.copyfile(player.path/'ride.png', dst)
+    # Isolate the straight-line timing replay from warm-up coasting. Otherwise
+    # a slower machine can cross the missed-gate boundary before the last edge.
+    for c in (a, b):
+        c.send('brake 1')
+    for c in (a, b):
+        c.wait(attempt=1, braking=2, stopped=True, count=2)
+    for c in (a, b):
+        c.send('brake 0')
+    for c in (a, b):
+        c.wait(attempt=1, braking=0, down=[False, False])
     start = int(a.wait()['stamp']) + 500
     for c in [a,b]:
         c.send(f'timed {start}')
     for c in [a,b]:
-        c.wait(count=10, down=[False,False])
+        c.wait(attempt=1, count=10, down=[False,False])
     time.sleep(.45)
     left,right = a.wait(),b.wait()
     assert left['valid']==right['valid'] and max(left['valid'])<=5 and min(left['valid'])>1

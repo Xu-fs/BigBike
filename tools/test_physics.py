@@ -56,6 +56,6 @@ def compare(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as work:
-        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules'):
             run(Path(work), test)
         compare(Path(work))

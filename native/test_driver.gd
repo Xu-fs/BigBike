@@ -41,7 +41,7 @@ func ride() -> void:
 		previous.clear()
 		air_tick = 0
 	var side: int = room.seats[room.local_index()]-1
-	var cmd := Pilot.command(f,side)
+	var cmd := Pilot.command(f, side, room.layout)
 	# Deliberately ride off the right edge once. Resume from the real checkpoint.
 	if f.cp == 3 and f.falls == 0:
 		cmd.lean = int(side == 1)
@@ -50,7 +50,7 @@ func ride() -> void:
 		if previous.get(action,0) != cmd[action]:
 			key_event(keys[action],cmd[action]>0)
 	previous = cmd
-	if f.meters>73 and f.meters<88:
+	if f.meters > room.layout.lip - 1 and f.meters < room.layout.landing_end:
 		if f.air and air_tick == 0:
 			air_tick = f.tick
 			events.append("takeoff %d/%d %.2fm" % [token,f.tick,f.meters])
@@ -92,6 +92,7 @@ func _process(_delta: float) -> void:
 			"finish_again":
 				for i in 10:
 					room._critical.rpc_id(room.guest,room.event_id,"finish",room.sample)
+			"brake": key_event(KEY_S, cmd[1] == "1")
 			"reset":
 				key_event(KEY_R,true)
 				key_event(KEY_R,false)
@@ -145,6 +146,8 @@ func _process(_delta: float) -> void:
 		"cp":room.sample.get("cp",0), "falls":room.sample.get("falls",0),
 		"jumps":room.sample.get("jumps",0), "events":events, "landed":landed,
 		"votes":room.sample.get("votes",0), "wet":room.sample.get("wet_stop",false),
+		"braking": room.sample.get("braking", 0),
+		"stopped": absf(room.sample.get("speed", 0.0)) < 0.09,
 		"meters": snappedf(room.sample.meters,0.1) if room.sample else 0,
 		"done": room.sample.get("done", false),
 		"valid": room.sample.valid if room.sample else [0,0],
