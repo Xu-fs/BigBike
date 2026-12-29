@@ -1,0 +1,157 @@
+"""Exercise the native players as separate processes with real ENet loopback traffic."""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import statistics
+import subprocess
+import tempfile
+import time
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--app', type=Path, required=True)
+parser.add_argument('--project', type=Path)
+parser.add_argument('--cycles', type=int, default=10)
+args = parser.parse_args()
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+
+
+class Client:
+    def __init__(self, folder, name):
+        self.path = Path(folder) / name
+        self.path.mkdir()
+        self.n = 0
+        cmd = [args.app.resolve(), '--headless', '--log-file', self.path / 'godot.log']
+        if args.project:
+            cmd.extend(['--path', args.project.resolve()])
+        cmd.extend(['--', '--bb-test'])
+        self.p = subprocess.Popen(cmd, cwd=self.path, env=dict(os.environ, BB_QA_DIR=str(self.path),
+                                  BB_QA_PORT=str(port)), stdout=subprocess.DEVNULL)
+        self.wait(state=0)
+
+    def send(self, message):
+        tmp = self.path / 'tmp'
+        tmp.write_text(message, encoding='utf-8')
+        tmp.rename(self.path / f'{self.n}.cmd')
+        self.n += 1
+
+    def wait(self, timeout=7, **expected):
+        deadline = time.monotonic()+timeout
+        state = None
+        while time.monotonic() < deadline and self.p.poll() is None:
+            try:
+                state = json.loads((self.path / 'state.json').read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                time.sleep(.01)
+                continue
+            if state['seq'] == self.n and all(state[k] == v for k,v in expected.items()):
+                assert state['riders'] == 1, state
+                return state
+            time.sleep(.01)
+        raise AssertionError((self.path.name, expected, state, self.p.poll()))
+
+    def close(self):
+        if self.p.poll() is None:
+            self.send('quit')
+            try:
+                self.p.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+                self.p.wait()
+        log = (self.path/'godot.log').read_text(encoding='utf-8',errors='replace')
+        if 'ERROR:' in log or self.p.returncode:
+            print(log[-2200:])
+            return False
+        return True
+
+
+def lap(a, b, side):
+    a.send('host')
+    a.wait(state=2)
+    b.send('join 127.0.0.1')
+    b.wait(state=2)
+    a.send(f'seat {side}')
+    b.send(f'seat {side}')
+    time.sleep(.2)
+    roles = b.wait()['role']
+    assert roles in ([side,0],[0,side]), roles
+    if roles[1]:
+        b.send('seat 0')
+        a.wait(role=[0,0])
+        a.send(f'seat {side}')
+    b.send(f'seat {3-side}')
+    for c in [a,b]:
+        c.wait(role=[side,3-side])
+        c.send('ready')
+    for seconds in [3,2,1]:
+        for c in [a,b]:
+            c.wait(state=3, seconds=seconds)
+    for c in [a,b]:
+        c.wait(state=4)
+    before = a.wait()['angle'], b.wait()['angle']
+    a.send('rotate')
+    time.sleep(.15)
+    assert a.wait()['angle'] != before[0] and b.wait()['angle'] == before[1]
+    for n,player in enumerate([a,b],1):
+        player.send('key 1')
+        for c in [a,b]:
+            c.wait(count=n,side=side if player==a else 3-side,down=[player==a,player==b])
+        player.send('key 0')
+        for c in [a,b]:
+            c.wait(down=[False,False])
+    b.send('leave')
+    b.wait(state=0)
+    a.wait(guest=0,state=2,count=0)
+    a.send('leave')
+    a.wait(state=0)
+    print('PASS', a.path.name, 'host side',side,'countdown, collision, independent camera, pedals, reset')
+
+
+def suite(a,b,c):
+    a.send('host')
+    a.wait(state=2)
+    c.send('bad')
+    c.send('join 127.0.0.1')
+    assert '版本' in c.wait(state=0)['notice']
+    times,nodes = [],[]
+    for i in range(args.cycles):
+        b.send('join 127.0.0.1')
+        state = b.wait(state=2)
+        times.append(state['ms'])
+        nodes.append(state['nodes'])
+        assert state['guest']
+        if i == 0:
+            # Host and guest already occupy the two available seats.
+            fourth = Client(a.path.parent, 'spare')
+            try:
+                fourth.send('join 127.0.0.1')
+                assert '满' in fourth.wait(state=0)['notice']
+            finally:
+                assert fourth.close()
+        b.send('leave')
+        b.wait(state=0)
+        a.wait(guest=0)
+    print('PASS version, full, cycles',len(times),'join_ms',times,'median',statistics.median(times),'nodes',nodes)
+    a.send('leave')
+    a.wait(state=0)
+    lap(a,b,1)
+    lap(b,a,2)
+
+
+with tempfile.TemporaryDirectory() as root:
+    clients = []
+    try:
+        for name in ['one','two','wrong']:
+            clients.append(Client(root,name))
+        suite(*clients)
+    except Exception:
+        for client in clients:
+            print((client.path/'godot.log').read_text(encoding='utf-8',errors='replace')[-1300:])
+        raise
+    finally:
+        results = [client.close() for client in clients]
+        if not all(results):
+            raise RuntimeError('Native clients logged errors or failed to exit')

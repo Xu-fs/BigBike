@@ -1,8 +1,10 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://trail.gd" id="2"]
 [ext_resource type="Script" path="res://rider.gd" id="3"]
+
+[ext_resource type="Script" path="res://session.gd" id="4"]
 
 [node name="BigBike" type="Node3D"]
 script = ExtResource("1")
@@ -17,3 +19,6 @@ script = ExtResource("3")
 current = true
 fov = 40.0
 near = 0.04
+
+[node name="Session" type="Node" parent="."]
+script = ExtResource("4")
