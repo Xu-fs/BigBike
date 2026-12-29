@@ -17,6 +17,10 @@ var strokes := 0
 var last_side := 0
 var port := PORT
 var protocol := Info.PROTOCOL
+const Bike = preload("res://physics/bike.gd")
+var bike: Bike
+var sample := {}
+var outgoing := 0
 var tick_at := 0
 var started := 0
 var pending := {}
@@ -55,6 +59,10 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_pending)
 
 func _reset_room() -> void:
+	if is_instance_valid(bike):
+		bike.queue_free()
+		bike = null
+	sample = {}
 	guest = 0
 	seats.assign([0, 0])
 	ready_flags.assign([false, false])
@@ -162,17 +170,18 @@ func local_index() -> int:
 func act(action: String, value := 0) -> void:
 	if state < State.LOBBY:
 		return
+	outgoing += 1
 	if server:
-		_apply(0, action, value)
+		_apply(0, action, value, outgoing)
 	else:
-		_request.rpc_id(1, action, value)
+		_request.rpc_id(1, action, value, outgoing)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request(action: String, value: int) -> void:
+func _request(action: String, value: int, seq: int) -> void:
 	if server and guest != 0 and multiplayer.get_remote_sender_id() == guest:
-		_apply(1, action, value)
+		_apply(1, action, value, seq)
 
-func _apply(index: int, action: String, value: int) -> void:
+func _apply(index: int, action: String, value: int, seq: int) -> void:
 	if state == State.LOBBY:
 		if action == "seat" and value in [0, 1, 2] and (value == 0 or value != seats[1-index]):
 			seats[index] = value
@@ -186,11 +195,17 @@ func _apply(index: int, action: String, value: int) -> void:
 				tick_at = Time.get_ticks_msec() + 1000
 		else:
 			return
-	elif state == State.RUNNING and action == "pedal" and value in [0, 1]:
-		if pressed[index] == bool(value):
+	elif state == State.RUNNING and action == "pedal" and value >= 0 and value <= 1000:
+		if not bike or bike.freeze:
 			return
-		pressed[index] = bool(value)
-		if value == 1:
+		var side := seats[index]-1
+		if seq <= bike.crank.serial[side]:
+			return
+		bike.crank.input(side, seq, value / 1000.0)
+		if pressed[index] == (value > 0):
+			return
+		pressed[index] = value > 0
+		if value > 0:
 			strokes += 1
 			last_side = seats[index]
 	else:
@@ -212,9 +227,27 @@ func _process(_delta: float) -> void:
 		countdown -= 1
 		tick_at += 1000
 		if countdown == 0:
+			bike = Bike.new()
+			add_child(bike)
+			bike.place()
+			sample = bike.snapshot()
 			state = State.RUNNING
 			_mark("ride_ready")
 		_publish()
+
+func _physics_process(_dt: float) -> void:
+	if server and state == State.RUNNING and bike:
+		if -bike.position.z >= Bike.Course.FINISH:
+			bike.freeze = true
+			bike.set_physics_process(false)
+		sample = bike.snapshot()
+		if guest and Engine.get_physics_frames() % 2 == 0:
+			_motion.rpc_id(guest, sample)
+
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
+func _motion(frame: Dictionary) -> void:
+	if not server and state == State.RUNNING:
+		sample = frame
 
 func _publish() -> void:
 	if guest:

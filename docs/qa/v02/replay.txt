@@ -1,0 +1,6 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+{"angle":96.5742086235312,"clip":"pair","m":100.080123901367,"summit":true,"valid":[16,15]}
+{"angle":3.82159265358979,"clip":"repeat","m":2.75291585922241,"summit":false,"valid":[1,0]}
+{"angle":3.82159265358979,"clip":"hold","m":13.9056224822998,"summit":false,"valid":[1,0]}
+{"angle":6.96318530717959,"clip":"stop","m":9.19045162200928,"summit":false,"valid":[1,1]}

@@ -1,0 +1,55 @@
+"""Replay the native V0.2 fixtures with a fixed physics step on both desktops."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(folder, name, fps=60):
+    log = folder / f'{name}{fps}.log'
+    cmd = [os.environ.get('GODOT', 'godot'), '--path', ROOT / 'native', '--log-file', log,
+           '--fixed-fps', str(fps), '--quit-after', '20000', '--script', f'res://tests/{name}.gd']
+    if name == 'rates' and os.environ.get('BB_DRAW') == '1':
+        cmd += ['--disable-vsync', '--resolution', '480x270']
+    else:
+        cmd.append('--headless')
+    result = subprocess.run(cmd, env=dict(os.environ, BB_CSV=str(folder / 'contact.csv')),
+                            stdout=subprocess.DEVNULL, timeout=120)
+    data = log.read_text(encoding='utf-8', errors='replace')
+    if result.returncode or 'ERROR:' in data or 'FAIL ' in data:
+        raise RuntimeError(data[-2400:])
+    if name != 'rates':
+        print('PASS', name)
+    return [json.loads(line[5:]) for line in data.splitlines() if line.startswith('RATE ')]
+
+
+def compare(folder):
+    results = {}
+    for fps in (60, 30, 144):
+        records = run(folder, 'rates', fps)
+        assert len(records) == 8, records
+        for row in records:
+            key = row['grade'], row['leg'], fps
+            assert key not in results
+            results[key] = row
+    print('grade,host_leg,fps,frames,meters,mean_rad_s,peak_rad_s,left,right,delta_m,delta_mean,delta_peak')
+    for (grade, leg, fps), row in sorted(results.items()):
+        ref = results[grade, 1, 60]
+        values = [row[k] for k in ('meters', 'omega', 'peak')]
+        errors = [row[k]-ref[k] for k in ('meters', 'omega', 'peak')]
+        print(grade, leg, fps, row['frames'], *[round(x, 7) for x in values], *row['valid'],
+              *[round(x, 8) for x in errors], sep=',')
+        assert row['ticks'] == 600 and abs(row['frames'] - 10 * fps) <= 3, row
+        assert row['held_ticks'] == 584, row
+        assert row['valid'] == [9, 8] and row['meters'] > 0, row
+        assert all(abs(x) <= limit for x, limit in zip(errors, (.01, .001, .01))), row
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as work:
+        for test in ('bench', 'drive', 'replay', 'window'):
+            run(Path(work), test)
+        compare(Path(work))

@@ -1,0 +1,15 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+slow
+0ms start=116.7ms hits=9/11 miss=18.18% peak=2.444 streak=8 m=25.111
+60ms start=116.7ms hits=9/11 miss=18.18% peak=2.444 streak=8 m=25.113
+120ms start=116.7ms hits=11/11 miss=0.00% peak=2.432 streak=11 m=29.035
+timing
+0ms start=116.7ms hits=10/16 miss=37.50% peak=2.453 streak=7 m=27.445
+60ms start=116.7ms hits=10/16 miss=37.50% peak=2.453 streak=7 m=27.445
+120ms start=116.7ms hits=10/16 miss=37.50% peak=2.453 streak=6 m=27.337
+ramp
+0ms start=116.7ms hits=8/22 miss=63.64% peak=2.446 streak=1 m=23.379
+60ms start=116.7ms hits=8/22 miss=63.64% peak=2.446 streak=1 m=23.379
+120ms start=116.7ms hits=10/22 miss=54.55% peak=2.446 streak=2 m=25.305
+restart [2, 2] speed=3.02473616600037

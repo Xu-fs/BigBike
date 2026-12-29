@@ -1,17 +1,22 @@
 extends "res://geometry.gd"
 
-# +X = rider's right. The bike faces -Z. V0.1 is a stationary test stand.
+# +X = rider's right. The bike faces -Z. Wheel pivots are local to each hub.
 const INK := Color("172331")
 const ORANGE := Color("fa5522")
 const METAL := Color("a0b4bd")
 const SIDES := [Color("26deef"), Color("ffbd32")]
 const CRANK := Vector3(0, 0.37, 0.13)
+var wheels: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var phase := 0.44
 
 func _ready() -> void:
 	for z: float in [0.61, -0.61]:
 		var hub := Vector3(0, 0.368, z)
+		var wheel := Node3D.new()
+		add_child(wheel)
+		wheel.position = hub
+		wheels.append(wheel)
 		for ring: Vector3 in [Vector3(0.298, 0.368, 0), Vector3(0.289, 0.302, 1), Vector3(0.34, 0.345, 2)]:
 			var tire := TorusMesh.new()
 			tire.inner_radius = ring.x
@@ -19,11 +24,11 @@ func _ready() -> void:
 			tire.rings = 48
 			tire.ring_segments = 10
 			var color: Color = [INK, METAL, Color("c5925a")][int(ring.z)]
-			shape(tire, hub, color).rotation.z = PI / 2
+			shape(tire, Vector3.ZERO, color, wheel).rotation.z = PI / 2
 		rod(hub - Vector3.RIGHT * 0.088, hub + Vector3.RIGHT * 0.088, 0.038, INK)
 		for i in 20:
-			var rim := hub + Vector3.UP.rotated(Vector3.RIGHT, i * TAU / 20) * 0.3
-			rod(hub + Vector3.RIGHT * (0.03 if i % 2 else -0.03), rim, 0.0025, METAL)
+			var rim := Vector3.UP.rotated(Vector3.RIGHT, i * TAU / 20) * 0.3
+			rod(Vector3.RIGHT * (0.03 if i % 2 else -0.03), rim, 0.0025, METAL, wheel)
 	var saddle := Vector3(0, 0.97, 0.27)
 	var stem := Vector3(0, 0.94, -0.39)
 	rod(CRANK, stem, 0.037, ORANGE)

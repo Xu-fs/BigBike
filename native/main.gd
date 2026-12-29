@@ -4,8 +4,10 @@ extends Node3D
 const Room = preload("res://session.gd")
 @onready var room: Room = $Session
 var yaw := 1.03
-var target_phase := 0.44
-var seen_strokes := 0
+var debug_contacts := false
+var trigger := 0
+var keyboard := false
+var riding := false
 var distance := 3.52
 var elevation := 0.19
 
@@ -29,8 +31,21 @@ func _ready() -> void:
 		get_tree().quit()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
-		room.act("pedal", int(event.pressed))
+	if event is InputEventKey and not event.echo and event.pressed:
+		if event.keycode == KEY_H:
+			$HUD.hints = not $HUD.hints
+		if event.keycode == KEY_F3:
+			debug_contacts = not debug_contacts
+	if room.state == Room.State.RUNNING:
+		if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
+			keyboard = event.pressed
+			room.act("pedal", 1000 if keyboard else trigger)
+		elif event is InputEventJoypadMotion and event.axis == JOY_AXIS_TRIGGER_RIGHT:
+			var amount := roundi(clampf(event.axis_value,0,1)*20) * 50
+			amount = amount if amount >= 100 else 0
+			if amount != trigger:
+				trigger = amount
+				room.act("pedal", 1000 if keyboard else trigger)
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT):
 		yaw -= event.relative.x * 0.006
 		elevation = clampf(elevation + event.relative.y * 0.005, 0.03, 0.91)
@@ -42,23 +57,41 @@ func _unhandled_input(event: InputEvent) -> void:
 	_update_camera()
 
 func _update_camera() -> void:
-	var target := Vector3.UP * 0.917
+	var target: Vector3 = $Rider.position + Vector3.UP * 0.917
 	camera.position = target + Vector3.BACK.rotated(Vector3.RIGHT, -elevation).rotated(Vector3.UP, yaw) * distance
 	camera.look_at(target)
-	camera.h_offset = -distance * 0.215
+	camera.h_offset = 0 if riding else -distance * 0.215
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		keyboard = false
+		trigger = 0
 
 func _on_state() -> void:
-	if room.strokes == 0:
-		target_phase = 0.44
-		$Rider.pose(target_phase)
-	elif room.strokes != seen_strokes:
-		var down := PI - 0.19 if room.last_side == 1 else TAU - 0.19
-		var change := fposmod(down - target_phase, TAU)
-		if change > TAU - 0.01:
-			change = 0.0
-		target_phase += change
-	seen_strokes = room.strokes
+	if riding == (room.state == Room.State.RUNNING):
+		return
+	riding = not riding
+	trigger = 0
+	keyboard = false
+	yaw = 0.26 if riding else 1.03
+	distance = 5.35 if riding else 3.52
+	elevation = 0.24 if riding else 0.19
+	if not riding:
+		$Rider.transform = Transform3D.IDENTITY
+		$Rider.pose(0.44)
+		for i in 2:
+			$Trail.show_contact(i,Vector3.ZERO,false)
+	_update_camera()
 
 func _process(delta: float) -> void:
-	if not is_equal_approx($Rider.phase, target_phase):
-		$Rider.pose(move_toward($Rider.phase, target_phase, 10.0 * delta))
+	var frame := room.sample
+	if not riding or frame.is_empty():
+		return
+	var weight := 1.0-exp(-28*delta)
+	$Rider.position = $Rider.position.lerp(frame.position,weight)
+	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
+	$Rider.pose(lerpf($Rider.phase,frame.angle,weight))
+	for i in 2:
+		$Rider.wheels[i].rotation.x = -frame.spin
+		$Trail.show_contact(i,frame.points[i],debug_contacts and frame.loads[i]>0)
+	_update_camera()

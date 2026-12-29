@@ -1,0 +1,8 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+one m=13.8652572631836 speed=0.03119200840592 peak=1.79043352603912 strokes=[1, 0]
+both m=13.8621072769165 speed=0.03115563839674 peak=1.79020714759827 strokes=[1, 0]
+repeat m=0.01726069115102 speed=0.00000009156282 peak=0.01213196478784 strokes=[1, 0]
+air m=0.0 speed=0.0 peak=0.0 strokes=[1, 0]
+pair m=91.0013809204102 speed=8.35405540466309 peak=8.51687526702881 strokes=[17, 16]
+coast m=7.7780704498291 speed=2.25512886047363 peak=2.58897852897644 strokes=[1, 1]

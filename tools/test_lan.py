@@ -13,6 +13,7 @@ import time
 parser = argparse.ArgumentParser()
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
+parser.add_argument('--finish', action='store_true', help='Continue the first ride to the 100 m finish')
 parser.add_argument('--cycles', type=int, default=10)
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
 args = parser.parse_args()
@@ -105,22 +106,45 @@ def lap(a, b, side):
     time.sleep(.15)
     after = a.wait()["angle"], b.wait()["angle"]
     assert after[0] != before[0] and after[1] == before[1], (before, after)
-    for n,player in enumerate([a,b],1):
+    assert a.wait()['authority'] and not b.wait()['authority']
+    legs = [a,b] if side == 1 else [b,a]
+    for n,player in enumerate(legs,1):
+        for c in [a,b]:
+            c.wait(active=-1, next=n-1)
         player.send('key 1')
         for c in [a,b]:
             c.wait(count=n,side=side if player==a else 3-side,down=[player==a,player==b])
+        time.sleep(.42)
         player.send('blur' if side == 1 else 'key 0')
         for c in [a,b]:
             c.wait(down=[False,False])
     time.sleep(.85)
     phase_a,phase_b = a.wait()['phase'],b.wait()['phase']
     assert abs(phase_a-phase_b) < .02 and phase_a > 1.0, (phase_a,phase_b)
+    for c in [a,b]:
+        r = c.wait(valid=[1,1])
+        assert r['meters'] > .5, r
+    assert abs(a.wait()['meters']-b.wait()['meters']) < .6
     if args.capture_dir:
         for player in [a,b]:
             player.send('capture')
             player.wait()
             dst = args.capture_dir / f'{a.path.name}-side{side}-{player.path.name}.png'
             shutil.copyfile(player.path/'ride.png', dst)
+    if args.finish and a.path.name == 'one' and side == 1:
+        for i in range(70):
+            state = a.wait()
+            if state['done']:
+                break
+            player = legs[int(state['next'])]
+            player.send('key 1')
+            time.sleep(.46)
+            player.send('key 0')
+            time.sleep(.14)
+        host = a.wait(done=True)
+        guest = b.wait(done=True)
+        assert host['valid'] == guest['valid'] and min(host['valid']) > 1
+        print('PASS finish', host['meters'], host['valid'], guest['meters'], guest['valid'])
     b.send('click 离开房间')
     b.wait(state=0)
     a.wait(guest=0,state=2,count=0)

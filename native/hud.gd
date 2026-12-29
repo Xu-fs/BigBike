@@ -11,15 +11,21 @@ var room: Room
 var address := LineEdit.new()
 var content := Control.new()
 var ip_list := PackedStringArray()
+var hints := true
+var bg := ColorRect.new()
+var stripe := ColorRect.new()
+var running := false
+var stats: Label
+var cue: Label
+var feedback: Label
+var meter: ColorRect
 var logo := TextureRect.new()
 
 func setup(session: Room) -> void:
 	room = session
-	var bg := ColorRect.new()
 	bg.color = Color("081c23f7")
 	bg.size = Vector2(418, 720)
 	add_child(bg)
-	var stripe := ColorRect.new()
 	stripe.size = Vector2(4, 720)
 	stripe.position.x = 418
 	stripe.color = ORANGE
@@ -90,13 +96,22 @@ func _join() -> void:
 	room.join(address.text.strip_edges())
 
 func refresh() -> void:
+	if running and room.state == Room.State.RUNNING:
+		return
+	running = room.state == Room.State.RUNNING
+	bg.visible = not running
+	stripe.visible = not running
+	logo.visible = not running
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
+	if running:
+		_dashboard()
+		return
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label("双人协作    /    林间试车场", 158, 19, GREY)
-	_label("V0.1     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V0.2     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("右键拖动旋转视角    ·    滚轮缩放", 682, 14, GREY)
 	if home:
 		_label("局域网联机", 228, 27)
@@ -142,14 +157,49 @@ func refresh() -> void:
 	else:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label("队友控制" + ROLE[other], 289, 18, COLORS[other])
-		if room.countdown:
-			_label(str(room.countdown), 344, 80, ORANGE)
-			_label("即将开始踏板测试", 468, 19)
-		else:
-			_label("空格    /    踩下踏板", 355, 22)
-			_label("双方轮流踩踏，测试同一辆车的左右腿。", 400, 16, GREY)
-			_label("固定台架    ·    累计 %d 次" % room.strokes, 431, 16, GREY)
-			for i in 2:
-				var which := room.seats[i]
-				_label(ROLE[which] + ("    踩下" if room.pressed[i] else "    松开"), 489, 18,
-					COLORS[which] if room.pressed[i] else GREY, 44 + (which-1)*170)
+		_label(str(room.countdown), 344, 80, ORANGE)
+		_label("即将进入百米试验道", 468, 19)
+
+func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
+	var item := ColorRect.new()
+	item.position = pos
+	item.size = size
+	item.color = tint
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(item)
+	return item
+
+func _dashboard() -> void:
+	var side := room.seats[room.local_index()]
+	_bar(Vector2(28,26),Vector2(575,88),Color("0a1c23eb"))
+	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
+	_label("林间百米     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
+	stats = _label("",62,24,WHITE,52)
+	meter = _bar(Vector2(28,114),Vector2(0,5),ORANGE)
+	_button("离开房间",26,room.leave,false,1100,151)
+	_bar(Vector2(355,593),Vector2(570,104),Color("081c23e8"))
+	cue = _label("",606,23,COLORS[side],378)
+	feedback = _label("",652,16,GREY,378)
+
+func _process(_delta: float) -> void:
+	if not running or room.sample.is_empty():
+		return
+	var f := room.sample
+	var leg := room.seats[room.local_index()]-1
+	var m: float = maxf(0, f.meters)
+	var section: String = ["平路","+5%","+10%","坡顶","−8%","落差台","","平路"][Room.Bike.Course.section(m)]
+	stats.text = "%4.1f km/h     %3d rpm     %3d / 100 m     %s" % [f.speed*3.6,f.rpm,m,section]
+	meter.size.x = minf(575,5.75*m)
+	if f.done:
+		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
+		feedback.text = "退出房间后可重新建房挑战。"
+		return
+	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"
+	if f.pending == leg:
+		tip = "继续按住 · 即将换脚"
+	elif f.active == leg:
+		tip = "正在发力 · 踩到底再松开" if room.pressed[room.local_index()] else "已松开 · 等待换脚"
+	elif room.pressed[room.local_index()]:
+		tip = "松开，准备下一脚"
+	cue.text = tip if hints else "有效踩踏    %d 次" % f.valid[leg]
+	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     H 提示    F3 接地    右键转动视角"

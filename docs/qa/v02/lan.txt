@@ -1,0 +1,7 @@
+PASS version, full, cycles 10 join_ms [45, 44, 43, 43, 44, 52, 52, 52, 51, 52] median 48.0 nodes [1983, 1983, 1983, 1983, 1983, 1983, 1983, 1983, 1983, 1983]
+PASS finish 100.0 [16.0, 16.0] 100.0 [16.0, 16.0]
+PASS one host side 1 countdown, collision, independent camera, pedals, reset
+PASS one host side 2 countdown, collision, independent camera, pedals, reset
+PASS two host side 1 countdown, collision, independent camera, pedals, reset
+PASS two host side 2 countdown, collision, independent camera, pedals, reset
+PASS invalid address, timeout, retry, host exit, cancellation, repeated input, focus loss

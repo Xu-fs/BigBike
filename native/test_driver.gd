@@ -60,6 +60,12 @@ func _process(_delta: float) -> void:
 				room.leave()
 				get_tree().quit()
 	var state := JSON.stringify({
+		"meters": snappedf(room.sample.meters,0.1) if room.sample else 0,
+		"done": room.sample.get("done", false),
+		"valid": room.sample.valid if room.sample else [0,0],
+		"next": room.sample.leg if room.sample else -1,
+		"active": room.sample.active if room.sample else -1,
+		"authority": is_instance_valid(room.bike),
 		"phase":snappedf(get_parent().get_node("Rider").phase, 0.01),
 		"seq": sequence, "state": room.state, "guest": room.guest, "role": room.seats,
 		"flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
