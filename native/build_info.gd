@@ -1,4 +1,4 @@
 extends RefCounted
 
 const BUILD := "dev"
-const PROTOCOL := 2
+const PROTOCOL := 3

@@ -43,7 +43,7 @@ func measure(grade: float, host_leg: int, clip: Dictionary) -> void:
 		for event in clip.events:
 			if tick % int(clip.repeat) == int(event[0]):
 				var player := room.seats.find(int(event[1])+1)
-				room._apply(player, "pedal", int(event[2]*1000), tick+1)
+				room._apply(player, "pedal", int(event[2]*1000), tick+1,room.attempt)
 		held_ticks += int(drive.held[0] > 0) + int(drive.held[1] > 0)
 		await physics_frame
 		peak = maxf(peak, drive.omega)

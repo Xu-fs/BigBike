@@ -18,6 +18,10 @@ var running := false
 var stats: Label
 var cue: Label
 var feedback: Label
+var route: Label
+var controls: Label
+const CourseMap = preload("res://course_map.gd")
+var minimap: CourseMap
 var meter: ColorRect
 var logo := TextureRect.new()
 
@@ -111,7 +115,7 @@ func refresh() -> void:
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label("双人协作    /    林间试车场", 158, 19, GREY)
-	_label("V0.2     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V0.3     •     LAN      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("右键拖动旋转视角    ·    滚轮缩放", 682, 14, GREY)
 	if home:
 		_label("局域网联机", 228, 27)
@@ -134,6 +138,8 @@ func refresh() -> void:
 	var other := room.seats[1-me]
 	if room.state == Room.State.LOBBY:
 		_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.guest else "      1 / 2"), 222, 24)
+		var mode: String = ["关闭","标准","入门"][room.assist]
+		_label("辅助 · "+mode+("   B 切换" if room.server else ""),291,15,ORANGE)
 		if room.server:
 			var ips := _label("房间 IP    " + ("  /  ".join(ip_list) if ip_list else "请检查网络"), 264, 15, GREY)
 			ips.size = Vector2(334, 32)
@@ -158,7 +164,7 @@ func refresh() -> void:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label("队友控制" + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
-		_label("即将进入百米试验道", 468, 19)
+		_label("即将进入八字训练场", 468, 19)
 
 func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 	var item := ColorRect.new()
@@ -171,28 +177,50 @@ func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 
 func _dashboard() -> void:
 	var side := room.seats[room.local_index()]
-	_bar(Vector2(28,26),Vector2(575,88),Color("0a1c23eb"))
+	_bar(Vector2(28,26),Vector2(557,112),Color("0a1c23eb"))
 	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
-	_label("林间百米     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
+	_label("松岭训练场     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
 	stats = _label("",62,24,WHITE,52)
-	meter = _bar(Vector2(28,114),Vector2(0,5),ORANGE)
+	route = _label("",99,17,GREY,52)
+	meter = _bar(Vector2(28,138),Vector2(0,5),ORANGE)
+	minimap = CourseMap.new()
+	minimap.position = Vector2(1007,99)
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(minimap)
 	_button("离开房间",26,room.leave,false,1100,151)
-	_bar(Vector2(355,593),Vector2(570,104),Color("081c23e8"))
-	cue = _label("",606,23,COLORS[side],378)
-	feedback = _label("",652,16,GREY,378)
+	_bar(Vector2(306,575),Vector2(668,125),Color("081c23e8"))
+	cue = _label("",585,22,COLORS[side],328)
+	feedback = _label("",628,16,WHITE,328)
+	controls = _label("",661,15,GREY,328)
 
 func _process(_delta: float) -> void:
 	if not running or room.sample.is_empty():
 		return
 	var f := room.sample
+	minimap.visible = f.gate < 24 and hints
+	minimap.frame = f
+	minimap.queue_redraw()
 	var leg := room.seats[room.local_index()]-1
 	var m: float = maxf(0, f.meters)
-	var section: String = ["平路","+5%","+10%","坡顶","−8%","落差台","","平路"][Room.Bike.Course.section(m)]
-	stats.text = "%4.1f km/h     %3d rpm     %3d / 100 m     %s" % [f.speed*3.6,f.rpm,m,section]
-	meter.size.x = minf(575,5.75*m)
+	var surface: String = ["硬土","碎石","湿木板"][f.surface]
+	var section := "左圈  ·  蓝线" if f.gate < 12 else "右圈  ·  橙线"
+	if f.gate >= 24:
+		section = "直道  ·  注意路沿"
+		if m > 29 and m < 56:
+			section = "已刹停  ·  松开 S 再起步" if f.wet_stop else "湿木板  ·  S 合力刹停"
+		elif m >= 56 and m < 72.5:
+			section = "跳台  ·  加速后按住 W"
+		elif m >= 72.5 and m < 78:
+			section = "松开 W  ·  准备落地"
+		elif m >= 78:
+			section = "冲向终点"
+	stats.text = "%4.1f km/h     %3d rpm     %s    %s" % [f.speed*3.6,f.rpm,surface,"滑移" if f.sliding else ""]
+	route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
+	meter.size.x = 557 * (0.5*f.gate/24.0 + (0.5*clampf((m-13)/87,0,1) if f.gate==24 else 0.0))
+	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if f.done:
 		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
-		feedback.text = "退出房间后可重新建房挑战。"
+		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
 		return
 	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"
 	if f.pending == leg:
@@ -201,5 +229,15 @@ func _process(_delta: float) -> void:
 		tip = "正在发力 · 踩到底再松开" if room.pressed[room.local_index()] else "已松开 · 等待换脚"
 	elif room.pressed[room.local_index()]:
 		tip = "松开，准备下一脚"
-	cue.text = tip if hints else "有效踩踏    %d 次" % f.valid[leg]
-	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     H 提示    F3 接地    右键转动视角"
+	if f.air:
+		tip = "腾空 · 等待轮胎接地"
+	elif f.braking:
+		tip = "制动中  ·  %d / 2" % f.braking
+	elif f.crouching:
+		tip = "压车中  ·  %d / 2" % f.crouching
+	if f.votes > 0:
+		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
+	if f.tick < 120 and f.reason != "start":
+		tip = {"reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
+	cue.text = tip if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
+	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / 24    转把 %+.0f°    倾角 %+.0f°" % [f.gate,rad_to_deg(f.steer),rad_to_deg(f.roll)]

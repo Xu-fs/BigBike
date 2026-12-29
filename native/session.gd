@@ -19,6 +19,18 @@ var port := PORT
 var protocol := Info.PROTOCOL
 const Bike = preload("res://physics/bike.gd")
 var bike: Bike
+const Park = preload("res://physics/park.gd")
+var attempt := 0
+var assist := 2
+var checkpoint := 0
+var gate := 0
+var falls := 0
+var votes: Array[int] = [0,0]
+var received: Array[int] = [-1,-1]
+var reason := ""
+var flight := 0
+var jumps := 0
+var wet_stop := false
 var sample := {}
 var outgoing := 0
 var tick_at := 0
@@ -50,6 +62,9 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if state == State.RUNNING:
 			act("pedal", 0)
+			act("lean", 0)
+			act("brake", 0)
+			act("crouch", 0)
 
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(_connected)
@@ -63,6 +78,13 @@ func _reset_room() -> void:
 		bike.queue_free()
 		bike = null
 	sample = {}
+	assist = 2
+	checkpoint = 0
+	gate = 0
+	falls = 0
+	jumps = 0
+	wet_stop = false
+	attempt = 0
 	guest = 0
 	seats.assign([0, 0])
 	ready_flags.assign([false, false])
@@ -172,18 +194,25 @@ func act(action: String, value := 0) -> void:
 		return
 	outgoing += 1
 	if server:
-		_apply(0, action, value, outgoing)
+		_apply(0, action, value, outgoing, attempt)
 	else:
-		_request.rpc_id(1, action, value, outgoing)
+		_request.rpc_id(1, action, value, outgoing, attempt)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request(action: String, value: int, seq: int) -> void:
+func _request(action: String, value: int, seq: int, token: int) -> void:
 	if server and guest != 0 and multiplayer.get_remote_sender_id() == guest:
-		_apply(1, action, value, seq)
+		_apply(1, action, value, seq, token)
 
-func _apply(index: int, action: String, value: int, seq: int) -> void:
+func _apply(index: int, action: String, value: int, seq: int, token: int) -> void:
+	if state == State.RUNNING:
+		if token != attempt or seq <= received[index] or not bike or bike.freeze:
+			return
+		received[index] = seq
 	if state == State.LOBBY:
-		if action == "seat" and value in [0, 1, 2] and (value == 0 or value != seats[1-index]):
+		if action == "assist" and index==0 and value in [0,1,2]:
+			assist = value
+			ready_flags.fill(false)
+		elif action == "seat" and value in [0, 1, 2] and (value == 0 or value != seats[1-index]):
 			seats[index] = value
 			ready_flags[index] = false
 		elif action == "ready" and seats[index] != 0 and guest != 0:
@@ -195,6 +224,19 @@ func _apply(index: int, action: String, value: int, seq: int) -> void:
 				tick_at = Time.get_ticks_msec() + 1000
 		else:
 			return
+	elif state == State.RUNNING and action == "reset" and value == 1:
+		votes[index] = bike.frames + 300
+		return
+	elif state == State.RUNNING and action in ["lean","brake","crouch"] and value in [0, 1]:
+		if bike and not bike.freeze:
+			var side := seats[index]-1
+			if action == "lean":
+				bike.handling.lean_keys[side] = bool(value)
+			elif action == "crouch":
+				bike.crouch[side] = bool(value)
+			else:
+				bike.brakes[side] = bool(value)
+		return
 	elif state == State.RUNNING and action == "pedal" and value >= 0 and value <= 1000:
 		if not bike or bike.freeze:
 			return
@@ -227,35 +269,96 @@ func _process(_delta: float) -> void:
 		countdown -= 1
 		tick_at += 1000
 		if countdown == 0:
-			bike = Bike.new()
-			add_child(bike)
-			bike.place()
-			sample = bike.snapshot()
 			state = State.RUNNING
+			spawn("start")
 			_mark("ride_ready")
 		_publish()
 
-func _physics_process(_dt: float) -> void:
-	if server and state == State.RUNNING and bike:
-		if -bike.position.z >= Bike.Course.FINISH:
+func spawn(cause: String) -> void:
+	if bike:
+		bike.free()
+	attempt += 1
+	reason = cause
+	flight = 0
+	votes.fill(0)
+	received.fill(-1)
+	pressed.fill(false)
+	strokes = 0
+	last_side = 0
+	gate = mini(checkpoint,2) * Park.COUNT
+	bike = Bike.new()
+	bike.cfg.assist = assist
+	add_child(bike)
+	bike.place([0, Park.CROSS, Park.CROSS, 57, 90][checkpoint],0,0,true)
+	sample = snapshot()
+	_mark("attempt=%d cp=%d cause=%s" % [attempt, checkpoint, reason])
+
+func snapshot() -> Dictionary:
+	var f := bike.snapshot()
+	f.merge({"attempt":attempt, "cp":checkpoint, "gate":gate, "falls":falls, "jumps":jumps,
+		"reason":reason, "votes":2-votes.count(0), "wet_stop":wet_stop, "tick":bike.frames})
+	return f
+
+func _advance_course() -> void:
+	var m := -bike.position.z
+	var grounded: bool = bike.loads.min()>0
+	for i in 2:
+		if votes[i] <= bike.frames:
+			votes[i] = 0
+	var crash := bike.position.y < -1.4 or bike.basis.y.y < 0.43 or absf(bike.handling.roll)>0.95
+	var missed := gate < 2*Park.COUNT and m>27
+	if crash or votes.min()>0 or missed:
+		falls += int(crash)
+		spawn("fall" if crash else ("miss" if missed else "reset"))
+		_publish()
+		return
+	if gate < 2*Park.COUNT:
+		var target := Park.gate(gate)
+		if grounded and bike.position.slide(Vector3.UP).distance_to(target) < 2.65:
+			gate += 1
+			checkpoint = gate / Park.COUNT
+	elif grounded:
+		if m >= 37 and m < 55 and bike.linear_velocity.length()<0.09 and bike.brakes.has(true):
+			wet_stop = true
+		if m >= 57:
+			checkpoint = maxi(checkpoint,3)
+		if m >= 90:
+			checkpoint = 4
+		if m >= Park.FINISH:
 			bike.freeze = true
 			bike.set_physics_process(false)
-		sample = bike.snapshot()
+	if bike.frames > 2 and bike.loads.max()==0:
+		if flight == 0:
+			_mark("takeoff attempt=%d tick=%d m=%.2f" % [attempt,bike.frames,m])
+		flight += 1
+	elif flight > 0:
+		if flight >= 3 and m > 73 and m < 89:
+			jumps += 1
+		_mark("landing attempt=%d tick=%d m=%.2f air_ticks=%d" % [attempt,bike.frames,m,flight])
+		flight = 0
+
+func _physics_process(_dt: float) -> void:
+	if server and state == State.RUNNING and bike:
+		if attempt > 0 and not bike.freeze:
+			_advance_course()
+		sample = snapshot()
+		sample.done = bike.freeze
 		if guest and Engine.get_physics_frames() % 2 == 0:
 			_motion.rpc_id(guest, sample)
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _motion(frame: Dictionary) -> void:
-	if not server and state == State.RUNNING:
-		sample = frame
+	if not server and state == State.RUNNING and frame.attempt == attempt:
+		if sample.is_empty() or frame.tick >= sample.tick:
+			sample = frame
 
 func _publish() -> void:
 	if guest:
-		_sync.rpc_id(guest, state, seats, ready_flags, pressed, countdown, strokes, last_side)
+		_sync.rpc_id(guest, state, seats, ready_flags, pressed, countdown, strokes, last_side, attempt, assist)
 	changed.emit()
 
 @rpc("authority", "call_remote", "reliable")
-func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, total: int, side: int) -> void:
+func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, total: int, side: int, token: int, level: int) -> void:
 	if server or state == State.HOME:
 		return
 	if state == State.CONNECTING:
@@ -266,6 +369,10 @@ func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, 
 		_mark("ride_ready")
 	guest = multiplayer.get_unique_id()
 	state = stage
+	assist = level
+	if attempt != token or state != State.RUNNING:
+		sample = {}
+		attempt = token
 	seats.assign(roles)
 	ready_flags.assign(flags)
 	pressed.assign(inputs)

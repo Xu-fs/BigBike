@@ -6,6 +6,47 @@ var root := ""
 var sequence := 0
 var last := ""
 var started := 0
+const Pilot = preload("res://tests/pilot.gd")
+var driving := false
+var previous := {}
+var token := -1
+var events: Array[String] = []
+var air_tick := 0
+var landed := false
+
+func key_event(code: Key, held: bool) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = held
+	Input.parse_input_event(key)
+
+func ride() -> void:
+	var f: Dictionary = room.sample
+	if f.is_empty() or f.done:
+		return
+	if token != f.attempt:
+		token = f.attempt
+		previous.clear()
+		air_tick = 0
+	var side: int = room.seats[room.local_index()]-1
+	var cmd := Pilot.command(f,side)
+	# Deliberately ride off the right edge once. Resume from the real checkpoint.
+	if f.cp == 3 and f.falls == 0:
+		cmd.lean = int(side == 1)
+	var keys := {"lean":KEY_A if side==0 else KEY_D,"brake":KEY_S,"pedal":KEY_SPACE,"crouch":KEY_W}
+	for action in cmd:
+		if previous.get(action,0) != cmd[action]:
+			key_event(keys[action],cmd[action]>0)
+	previous = cmd
+	if f.meters>73 and f.meters<88:
+		if f.air and air_tick == 0:
+			air_tick = f.tick
+			events.append("takeoff %d/%d %.2fm" % [token,f.tick,f.meters])
+		elif not f.air and air_tick>0:
+			events.append("land %d/%d %.2fm" % [token,f.tick,f.meters])
+			landed = true
+			air_tick = 0
+
 
 func start(session: Node) -> void:
 	room = session
@@ -31,6 +72,17 @@ func _process(_delta: float) -> void:
 			"capture":
 				if DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(root.path_join("ride.png"))
+			"reset":
+				key_event(KEY_R,true)
+				key_event(KEY_R,false)
+			"stale":
+				room.outgoing += 1
+				room._request.rpc_id(1,"pedal",1000,room.outgoing,room.attempt-1)
+			"drive":
+				driving = true
+				events.clear()
+				landed = false
+				token = -1
 			"host": room.host()
 			"join":
 				started = Time.get_ticks_msec()
@@ -59,7 +111,15 @@ func _process(_delta: float) -> void:
 			"quit":
 				room.leave()
 				get_tree().quit()
+	if room.state != room.State.RUNNING:
+		driving = false
+	elif driving:
+		ride()
 	var state := JSON.stringify({
+		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),
+		"cp":room.sample.get("cp",0), "falls":room.sample.get("falls",0),
+		"jumps":room.sample.get("jumps",0), "events":events, "landed":landed,
+		"votes":room.sample.get("votes",0), "wet":room.sample.get("wet_stop",false),
 		"meters": snappedf(room.sample.meters,0.1) if room.sample else 0,
 		"done": room.sample.get("done", false),
 		"valid": room.sample.valid if room.sample else [0,0],

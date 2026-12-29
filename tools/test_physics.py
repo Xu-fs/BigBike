@@ -1,4 +1,4 @@
-"""Replay the native V0.2 fixtures with a fixed physics step on both desktops."""
+"""Replay the native V0.2 and V0.3 fixtures with a fixed physics step on both desktops."""
 import json
 import os
 from pathlib import Path
@@ -23,6 +23,8 @@ def run(folder, name, fps=60):
         raise RuntimeError(data[-2400:])
     if name != 'rates':
         print('PASS', name)
+        if name in ('turn', 'brake', 'recovery', 'comfort'):
+            print(data.strip())
     return [json.loads(line[5:]) for line in data.splitlines() if line.startswith('RATE ')]
 
 
@@ -50,6 +52,6 @@ def compare(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as work:
-        for test in ('bench', 'drive', 'replay', 'window'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort'):
             run(Path(work), test)
         compare(Path(work))

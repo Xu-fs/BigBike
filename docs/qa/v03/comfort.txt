@@ -1,0 +1,21 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+assist=0 startup_falls=2/5
+BB attempt=1 cp=0 cause=test t_ms=135 elapsed_ms=135
+BB takeoff attempt=1 tick=2545 m=74.72 t_ms=569 elapsed_ms=569
+BB landing attempt=1 tick=2575 m=77.47 air_ticks=30 t_ms=574 elapsed_ms=574
+assist=0 shake=false n=2763 gate=24 cp=4 wet=true jumps=1 end=(0.024749, 0.86, -100.0463) dev=0.1213 tight=0.6976 raw_deg=19.98/19.89 cam_deg=20.16/0.00 shortened=106 blocked=0 landing=0.0557
+assist=1 startup_falls=0/5
+BB attempt=1 cp=0 cause=test t_ms=635 elapsed_ms=635
+BB takeoff attempt=1 tick=2545 m=74.72 t_ms=1076 elapsed_ms=1076
+BB landing attempt=1 tick=2575 m=77.47 air_ticks=30 t_ms=1081 elapsed_ms=1081
+assist=1 shake=false n=2763 gate=24 cp=4 wet=true jumps=1 end=(0.024749, 0.86, -100.0463) dev=0.1213 tight=0.6976 raw_deg=19.98/19.89 cam_deg=20.16/0.00 shortened=106 blocked=0 landing=0.0557
+assist=2 startup_falls=0/5
+BB attempt=1 cp=0 cause=test t_ms=1143 elapsed_ms=1143
+BB takeoff attempt=1 tick=2545 m=74.72 t_ms=1585 elapsed_ms=1585
+BB landing attempt=1 tick=2575 m=77.47 air_ticks=30 t_ms=1589 elapsed_ms=1589
+assist=2 shake=false n=2763 gate=24 cp=4 wet=true jumps=1 end=(0.024749, 0.86, -100.0463) dev=0.1213 tight=0.6976 raw_deg=19.98/19.89 cam_deg=20.16/0.00 shortened=106 blocked=0 landing=0.0557
+BB attempt=1 cp=0 cause=test t_ms=1621 elapsed_ms=1621
+BB takeoff attempt=1 tick=2545 m=74.72 t_ms=2059 elapsed_ms=2059
+BB landing attempt=1 tick=2575 m=77.47 air_ticks=30 t_ms=2065 elapsed_ms=2065
+assist=2 shake=true n=2763 gate=24 cp=4 wet=true jumps=1 end=(0.024749, 0.86, -100.0463) dev=0.1213 tight=0.6976 raw_deg=19.98/19.89 cam_deg=20.16/0.00 shortened=106 blocked=0 landing=0.0644

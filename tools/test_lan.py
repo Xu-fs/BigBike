@@ -13,7 +13,7 @@ import time
 parser = argparse.ArgumentParser()
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
-parser.add_argument('--finish', action='store_true', help='Continue the first ride to the 100 m finish')
+parser.add_argument('--finish', action='store_true', help='Ride the full park with each host, including a fall and reset')
 parser.add_argument('--cycles', type=int, default=10)
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
 args = parser.parse_args()
@@ -131,20 +131,39 @@ def lap(a, b, side):
             player.wait()
             dst = args.capture_dir / f'{a.path.name}-side{side}-{player.path.name}.png'
             shutil.copyfile(player.path/'ride.png', dst)
-    if args.finish and a.path.name == 'one' and side == 1:
-        for i in range(70):
-            state = a.wait()
-            if state['done']:
-                break
-            player = legs[int(state['next'])]
-            player.send('key 1')
-            time.sleep(.46)
-            player.send('key 0')
-            time.sleep(.14)
-        host = a.wait(done=True)
-        guest = b.wait(done=True)
-        assert host['valid'] == guest['valid'] and min(host['valid']) > 1
-        print('PASS finish', host['meters'], host['valid'], guest['meters'], guest['valid'])
+    if args.finish and side == (1 if a.path.name == 'one' else 2):
+        a.send('reset')
+        for c in [a,b]:
+            c.wait(attempt=1, votes=1)
+        b.send('reset')
+        for c in [a,b]:
+            c.wait(attempt=2, votes=0, count=0)
+        b.send('stale')
+        b.wait()
+        time.sleep(.3)
+        for c in [a,b]:
+            c.wait(attempt=2, count=0, down=[False,False], valid=[0,0])
+        print('PASS joint reset and stale guest packet', a.path.name)
+        for c in [a,b]:
+            c.send('drive')
+        if args.capture_dir:
+            b.wait(timeout=25, gate=5)
+            b.send('capture')
+            b.wait()
+            shutil.copyfile(b.path/'ride.png', args.capture_dir / f'{a.path.name}-turn.png')
+        for cp in range(1,5):
+            for c in [a,b]:
+                s = c.wait(timeout=45, cp=cp)
+                print('CP', cp, c.path.name, 'attempt', s['attempt'], 'gate', s['gate'], 'falls', s['falls'])
+            if cp == 3:
+                for c in [a,b]:
+                    c.wait(cp=3,attempt=3,falls=1,wet=True)
+        runs = [c.wait(done=True) for c in [a,b]]
+        for c,s in zip([a,b],runs):
+            print('FINISH', c.path.name, {k:s[k] for k in ('cp','attempt','falls','gate','wet','jumps','valid','events')})
+            assert s['gate']==24 and s['landed'] and s['jumps']>=1 and s['wet'] and s['falls']==1
+            assert s['attempt']==3 and s['cp']==4 and min(s['valid'])>1
+        assert runs[0]['valid']==runs[1]['valid']
     b.send('click 离开房间')
     b.wait(state=0)
     a.wait(guest=0,state=2,count=0)

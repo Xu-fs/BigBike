@@ -1,0 +1,28 @@
+PASS version, full, cycles 10 join_ms [33, 44, 37, 38, 38, 38, 38, 31, 35, 30] median 37.5 nodes [1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911, 1911]
+PASS joint reset and stale guest packet one
+CP 1 one attempt 2.0 gate 12.0 falls 0.0
+CP 1 two attempt 2.0 gate 12.0 falls 0.0
+CP 2 one attempt 2.0 gate 24.0 falls 0.0
+CP 2 two attempt 2.0 gate 24.0 falls 0.0
+CP 3 one attempt 2.0 gate 24.0 falls 0.0
+CP 3 two attempt 2.0 gate 24.0 falls 0.0
+CP 4 one attempt 3.0 gate 24.0 falls 1.0
+CP 4 two attempt 3.0 gate 24.0 falls 1.0
+FINISH one {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 9.0], 'events': ['takeoff 3/321 74.78m', 'land 3/343 76.85m']}
+FINISH two {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 9.0], 'events': ['takeoff 3/322 74.87m', 'land 3/344 76.94m']}
+PASS one host side 1 countdown, collision, independent camera, pedals, reset
+PASS one host side 2 countdown, collision, independent camera, pedals, reset
+PASS two host side 1 countdown, collision, independent camera, pedals, reset
+PASS joint reset and stale guest packet two
+CP 1 two attempt 2.0 gate 12.0 falls 0.0
+CP 1 one attempt 2.0 gate 12.0 falls 0.0
+CP 2 two attempt 2.0 gate 24.0 falls 0.0
+CP 2 one attempt 2.0 gate 24.0 falls 0.0
+CP 3 two attempt 2.0 gate 24.0 falls 0.0
+CP 3 one attempt 2.0 gate 24.0 falls 0.0
+CP 4 two attempt 3.0 gate 24.0 falls 1.0
+CP 4 one attempt 3.0 gate 24.0 falls 1.0
+FINISH two {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 9.0], 'events': ['takeoff 3/322 74.77m', 'land 3/344 76.83m']}
+FINISH one {'cp': 4.0, 'attempt': 3.0, 'falls': 1.0, 'gate': 24.0, 'wet': True, 'jumps': 1.0, 'valid': [10.0, 9.0], 'events': ['takeoff 3/323 74.87m', 'land 3/345 76.93m']}
+PASS two host side 2 countdown, collision, independent camera, pedals, reset
+PASS invalid address, timeout, retry, host exit, cancellation, repeated input, focus loss

@@ -1,6 +1,7 @@
 extends "res://geometry.gd"
 
-const Course = preload("res://physics/course.gd")
+const Course = preload("res://physics/park.gd")
+var beacon := Node3D.new()
 var marks: Array[Node3D] = []
 
 func show_contact(i: int, spot: Vector3, contact: bool) -> void:
@@ -34,7 +35,13 @@ func _ready() -> void:
 	add_child(sun)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 913
-	box(Vector3(0, -0.24, -48), Vector3(155, 0.25, 210), Color("7e943d"))
+	box(Vector3(0,-5,-48), Vector3(190,0.2,225), Color("608e53"))
+	add_child(beacon)
+	beacon.visible = false
+	for side in [-1,1]:
+		box(Vector3(2.5*side,1.25,0),Vector3(0.10,2.5,0.10),Color("f6fdd2"),beacon)
+		box(Vector3(2.5*side,2.5,0),Vector3(0.32,0.3,0.32),Color("ff851d"),beacon)
+		rod(Vector3(0,2.4,0),Vector3(side*0.45,2.78,0),0.10,Color("ff871c"),beacon)
 	var course := Course.new()
 	add_child(course)
 	for i in 2:
@@ -43,26 +50,55 @@ func _ready() -> void:
 		marks.append(mark)
 	for piece in course.get_children():
 		var size: Vector3 = piece.shape.size
-		var pavement := box(piece.position - Vector3.UP * 0.003, size, Color("c18a53"))
+		var terrain := course.surface(piece.position)
+		var tint: Color = [Color("bc8a5a"),Color("7b7970"),Color("4a6668")][terrain]
+		var pavement := box(piece.position - Vector3.UP*0.003, size, tint)
+		if terrain == 2:
+			for j in 80:
+				box(Vector3(0,0.059,j*0.25-9.875),Vector3(7.99,0.01,0.235),
+					Color("477378").lerp(Color("89b2b2"),rng.randf()*0.7),pavement)
+		if terrain == 1:
+			for j in 90:
+				box(Vector3(rng.randf_range(-3.8,3.8),0.06,rng.randf_range(-5.4,5.4)),
+					Vector3(0.085,0.04,0.12),Color("bdb4a5"),pavement)
 		pavement.rotation = piece.rotation
-		for side: int in [-1, 1]:
-			box(Vector3(side*1.9,0.062,0), Vector3(0.065,0.006,size.z), Color("ffdfa5"),pavement)
-	for m in range(6,107,2):
 		for side: int in [-1,1]:
-			var base := Vector3(side * 2.05, Course.height(m), -m)
-			box(base + Vector3.UP * 0.32, Vector3(0.08,0.7,0.08), Color("193337"))
-			box(base + Vector3.UP * 0.58, Vector3(0.09,0.12,0.09), Color("ff8122"))
-		if m in [16,32,44,50,70,76,100]:
-			var sign := Label3D.new()
-			sign.text = {16:"+5%", 32:"+10%", 44:"44 m", 50:"-8%", 70:"DROP", 76:"0.4 m", 100:"FINISH"}[m]
-			sign.position = Vector3(2.05, Course.height(m)+0.9,-m)
-			sign.font_size = 60
-			sign.outline_size = 15
-			add_child(sign)
-	for j in 16:
+			box(Vector3(side*(size.x/2-0.14),0.062,0),Vector3(0.09,0.008,size.z), Color("fff1bf"),pavement)
+	for loop in 2:
+		var tint := Color("057585") if loop == 0 else Color("e6631c")
+		for i in 72:
+			var a := Course.arc(loop, i*TAU/72)
+			var b := Course.arc(loop, (i+1)*TAU/72)
+			var stripe := box((a+b)/2 + Vector3.UP*(0.009+0.003*loop), Vector3(0.23,0.01,a.distance_to(b)*0.82),tint)
+			stripe.rotation.y = atan2(b.x-a.x,b.z-a.z)
+			if i%6 == 3:
+				for sign_dir in [-1,1]:
+					var tip := b+Vector3.UP*0.03
+					rod(tip, tip + b.direction_to(a).rotated(Vector3.UP,sign_dir*0.63)*0.58,0.055,tint)
+		var center := Vector3((loop*2-1)*Course.RADII[loop],0,-Course.CROSS)
+		var pole := StaticBody3D.new()
+		pole.collision_layer = 2
+		add_child(pole)
+		var collider := CollisionShape3D.new()
+		collider.shape = CylinderShape3D.new()
+		collider.shape.height = 3.2
+		collider.shape.radius = 0.14
+		pole.add_child(collider)
+		pole.position = center+Vector3.UP*1.6
+		rod(center,center+Vector3.UP*3.2,0.065,Color("212d36"))
+		box(center+Vector3(0.66,2.8,0),Vector3(1.32,0.8,0.05),tint)
+	for m in [27,36,56,68,73,89,100]:
+		var label := Label3D.new()
+		label.text = {27:"GRAVEL",36:"BRAKE  /  S",56:"CP 03",68:"LOAD  /  W",73:"RELEASE",89:"CP 04",100:"FINISH"}[m]
+		label.position = Vector3(3.4,2.2 if m==73 else 1.35,-m)
+		label.font_size = 62
+		label.outline_size = 14
+		add_child(label)
+		for side in [-1,1]:
+			box(Vector3(side*3.85,0.68,-m),Vector3(0.12,2.4,0.12),Color("ed591c"))
+	for j in 32:
 		for k in 2:
-			box(Vector3(j*0.25-1.875,0,-100+k*0.25),Vector3(0.25,0.012,0.25),
-				Color.WHITE if (j+k)%2 else Color.BLACK)
+			box(Vector3(j*0.25-3.875,0,-100+k*0.25),Vector3(0.25,0.012,0.25),Color.WHITE if (j+k)%2 else Color.BLACK)
 	for i in range(-17, 18):
 		var wood := Color("ac794b").lerp(Color("daae7a"), rng.randf())
 		box(Vector3(0, -0.044, i * 0.22), Vector3(4.2, 0.087, 0.213), wood)
@@ -75,10 +111,10 @@ func _ready() -> void:
 		for h: float in [0.32, 0.66]:
 			rod(Vector3(x, h, -5.6), Vector3(x, h, 5.6), 0.019, Color("382e28"))
 		for i in 160:
-			var pos := Vector3(s * rng.randf_range(3.5, 36), -0.2, rng.randf_range(-125, 26))
-			if pos.length() < 6:
+			var pos := Vector3(s * rng.randf_range(7, 42), -4.9, rng.randf_range(-125, 26))
+			if pos.z > -29 and absf(pos.x)<29:
 				continue
-			var height := rng.randf_range(2.4, 9)
+			var height := rng.randf_range(6.4, 15)
 			rod(pos, pos + Vector3.UP * height * 0.72, 0.12, Color("503425"))
 			for layer in 3:
 				var crown := CylinderMesh.new()
@@ -89,7 +125,7 @@ func _ready() -> void:
 				shape(crown, pos + Vector3.UP * height * (0.41 + layer * 0.168),
 					Color("104637").lerp(Color("498348"), layer * 0.31))
 		for i in 68:
-			var rock := Vector3(s * rng.randf_range(2.4, 9), 0, rng.randf_range(-110, 10))
+			var rock := Vector3(s * rng.randf_range(6.4, 15), -4.9, rng.randf_range(-110, 10))
 			var r := rng.randf_range(0.1, 1.1)
 			oval(rock, Vector3(r, r * 0.8, r * 1.5), Color("54625f")).rotation.z = r
 	for i in 45:
@@ -104,3 +140,9 @@ func _ready() -> void:
 		snow.height *= 0.27
 		snow.bottom_radius *= 0.28
 		shape(snow, peak + Vector3.UP * hill.height * 0.366, Color("f4faff"))
+
+func show_gate(index: int) -> void:
+	beacon.visible = index >= 0 and index < 2*Course.COUNT
+	if beacon.visible:
+		beacon.position = Course.gate(index)
+		beacon.rotation.y = (1 if index < Course.COUNT else -1)*(index+1)*TAU/Course.COUNT

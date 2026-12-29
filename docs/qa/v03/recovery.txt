@@ -1,0 +1,12 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+still ticks=0 y_max=0.86000001430511 first=-1 loads=[401.800010430814, 401.800010430814]
+normal ticks=21 y_max=2.06541299819946 first=1 loads=[678.671900558472, 398.294822502137]
+pair ticks=20 y_max=2.09029412269592 first=0 loads=[376.766353774071, 426.244065093995]
+air ticks=20 y_max=2.09029412269592 first=0 loads=[424.829910564423, 471.181980538369]
+front ticks=20 y_max=1.65727770328522 first=0 loads=[401.635066027154, 401.964469056618]
+BB attempt=1 cp=3 cause=test t_ms=249 elapsed_ms=249
+BB attempt=2 cp=3 cause=reset t_ms=254 elapsed_ms=254
+BB takeoff attempt=2 tick=3 m=57.00 t_ms=255 elapsed_ms=255
+BB attempt=3 cp=3 cause=fall t_ms=261 elapsed_ms=261
+BB attempt=4 cp=3 cause=fall t_ms=265 elapsed_ms=265

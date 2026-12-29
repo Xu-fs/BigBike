@@ -1,0 +1,8 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+
+surface=[0, 0] riders=1 m=7.34804725646973 peak=2.51443862915039 slip_ticks=0
+surface=[0, 0] riders=2 m=3.36122512817383 peak=5.35643577575684 slip_ticks=0
+surface=[1, 1] riders=1 m=7.34805297851562 peak=2.51443862915039 slip_ticks=0
+surface=[1, 1] riders=2 m=3.78926277160645 peak=4.76840972900391 slip_ticks=77
+surface=[2, 2] riders=1 m=7.34805679321289 peak=2.51443862915039 slip_ticks=0
+surface=[2, 2] riders=2 m=5.72016143798828 peak=3.20042610168457 slip_ticks=116

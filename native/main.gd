@@ -3,10 +3,12 @@ extends Node3D
 @onready var camera: Camera3D = $Camera
 const Room = preload("res://session.gd")
 @onready var room: Room = $Session
+var chase := preload("res://chase.gd").new()
 var yaw := 1.03
 var debug_contacts := false
 var trigger := 0
 var keyboard := false
+var seen_attempt := 0
 var riding := false
 var distance := 3.52
 var elevation := 0.19
@@ -32,11 +34,25 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo and event.pressed:
+		if event.keycode == KEY_C:
+			chase.shake = not chase.shake
+		if event.keycode == KEY_B and room.server and room.state == Room.State.LOBBY:
+			room.act("assist", (room.assist+1)%3)
 		if event.keycode == KEY_H:
 			$HUD.hints = not $HUD.hints
 		if event.keycode == KEY_F3:
 			debug_contacts = not debug_contacts
 	if room.state == Room.State.RUNNING:
+		if event is InputEventKey and not event.echo:
+			if event.keycode == KEY_R and event.pressed:
+				room.act("reset", 1)
+			if event.keycode == KEY_W:
+				room.act("crouch", int(event.pressed))
+		if event is InputEventKey and event.keycode == KEY_S and not event.echo:
+			room.act("brake", int(event.pressed))
+		var turn_key := KEY_A if room.seats[room.local_index()] == 1 else KEY_D
+		if event is InputEventKey and event.keycode == turn_key and not event.echo:
+			room.act("lean", int(event.pressed))
 		if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 			keyboard = event.pressed
 			room.act("pedal", 1000 if keyboard else trigger)
@@ -57,8 +73,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	_update_camera()
 
 func _update_camera() -> void:
+	if riding:
+		return
 	var target: Vector3 = $Rider.position + Vector3.UP * 0.917
-	camera.position = target + Vector3.BACK.rotated(Vector3.RIGHT, -elevation).rotated(Vector3.UP, yaw) * distance
+	camera.position = target + Vector3.BACK.rotated(Vector3.RIGHT, -elevation).rotated(Vector3.UP, yaw + $Rider.rotation.y) * distance
 	camera.look_at(target)
 	camera.h_offset = 0 if riding else -distance * 0.215
 
@@ -68,15 +86,22 @@ func _notification(what: int) -> void:
 		trigger = 0
 
 func _on_state() -> void:
+	if seen_attempt != room.attempt:
+		keyboard = false
+		trigger = 0
 	if riding == (room.state == Room.State.RUNNING):
 		return
 	riding = not riding
 	trigger = 0
 	keyboard = false
-	yaw = 0.26 if riding else 1.03
-	distance = 5.35 if riding else 3.52
-	elevation = 0.24 if riding else 0.19
+	chase.attempt = -1
+	yaw = 0.0 if riding else 1.03
+	distance = 5.65 if riding else 3.52
+	elevation = 0.29 if riding else 0.19
 	if not riding:
+		$Trail.show_gate(-1)
+		seen_attempt = 0
+		$Rider.wheels[1].rotation.y = 0
 		$Rider.transform = Transform3D.IDENTITY
 		$Rider.pose(0.44)
 		for i in 2:
@@ -87,11 +112,15 @@ func _process(delta: float) -> void:
 	var frame := room.sample
 	if not riding or frame.is_empty():
 		return
-	var weight := 1.0-exp(-28*delta)
+	var weight := 1.0 if seen_attempt != frame.attempt else 1.0-exp(-28*delta)
+	seen_attempt = frame.attempt
+	$Trail.show_gate(frame.gate)
 	$Rider.position = $Rider.position.lerp(frame.position,weight)
 	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
+	$Rider.rotation.y = lerp_angle($Rider.rotation.y, frame.heading, weight)
+	$Rider.rotation.z = lerpf($Rider.rotation.z, frame.roll, weight)
 	$Rider.pose(lerpf($Rider.phase,frame.angle,weight))
 	for i in 2:
-		$Rider.wheels[i].rotation.x = -frame.spin
+		$Rider.wheels[i].basis = Basis(Vector3.UP,frame.steer if i==1 else 0.0) * Basis(Vector3.RIGHT,-frame.spin)
 		$Trail.show_contact(i,frame.points[i],debug_contacts and frame.loads[i]>0)
-	_update_camera()
+	chase.follow(camera, $Rider, frame, delta, yaw, elevation, distance)
