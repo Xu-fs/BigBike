@@ -2,6 +2,7 @@ extends "res://geometry.gd"
 
 const Course = preload("res://physics/park.gd")
 var layout: Course.Layout
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Road = preload("res://levels/trail_road.gd")
 const Route = preload("res://levels/trail_route.gd")
 var route: Route
@@ -39,7 +40,14 @@ func _ready() -> void:
 	add_child(sun)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 913
-	box(Vector3(0,-5,-48), Vector3(190,0.2,225), Color("608e53"))
+	var adventure := route != null and route.route_id == Forest.ID
+	if adventure:
+		sun.light_energy = 1.05
+		env.ambient_light_energy = 0.57
+		env.fog_density = 0.009
+		env.fog_light_color = Color("98b9c5")
+	else:
+		box(Vector3(0,-5,-48), Vector3(190,0.2,225), Color("608e53"))
 	add_child(beacon)
 	beacon.visible = false
 	for side in [-1,1]:
@@ -47,7 +55,7 @@ func _ready() -> void:
 		box(Vector3(2.5*side,2.5,0),Vector3(0.32,0.3,0.32),Color("ff851d"),beacon)
 		rod(Vector3(0,2.4,0),Vector3(side*0.45,2.78,0),0.10,Color("ff871c"),beacon)
 	if route:
-		_build_fork(rng)
+		_build_route(rng, adventure)
 		return
 	var course := Course.new()
 	course.layout = layout
@@ -165,7 +173,7 @@ func show_gate(index: int) -> void:
 		beacon.position = layout.gate(index)
 		beacon.rotation.y = (1 if index < layout.gates_per_loop else -1)*(index+1)*TAU/layout.gates_per_loop
 
-func _build_fork(rng: RandomNumberGenerator) -> void:
+func _build_route(rng: RandomNumberGenerator, adventure: bool) -> void:
 	for i in 2:
 		var mark := box(Vector3.ZERO,Vector3(0.53,0.025,0.08),Color("20ff90"))
 		mark.visible = false
@@ -174,6 +182,8 @@ func _build_fork(rng: RandomNumberGenerator) -> void:
 		var road := Road.new()
 		road.segment = segment
 		add_child(road)
+		if adventure:
+			continue
 		var tint := Color("f48532") if segment.surface == 1 else Color("30ccd8")
 		for step in range(1, floori(segment.length_m())):
 			var f := segment.sample(step)
@@ -185,4 +195,9 @@ func _build_fork(rng: RandomNumberGenerator) -> void:
 				for k in 2:
 					box(end.center+Vector3(j*0.25-1.875,0.02,k*0.25),Vector3(0.25,0.02,0.25),
 						Color.WHITE if (j+k)%2 else Color.BLACK)
-	_forest(rng)
+	if adventure:
+		var land := preload("res://levels/forest_bridge/forest_scenery.gd").new()
+		add_child(land)
+		land.build(route)
+	else:
+		_forest(rng)

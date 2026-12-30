@@ -28,6 +28,7 @@ const Navigation = preload("res://menu_navigation.gd")
 var pad := false
 var leave_button: Button
 var leave_until := 0
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Guide = preload("res://levels/route_guide.gd")
 const CourseMap = preload("res://course_map.gd")
 var minimap: CourseMap
@@ -188,6 +189,9 @@ func _practice_menu(side: int) -> void:
 	if room.paused:
 		_label("已暂停    ·    " + Drill.TITLES[n], 210, 23)
 		_label("保留当前位置与选腿，继续后倒数三秒", 266, 16, GREY)
+	elif room.route and room.route.route_id == Forest.ID:
+		_label("林间桥    ·    全程练习",210,23)
+		_label("林场出发，穿过木闸和溪谷，骑到山顶",266,16,GREY)
 	elif room.route:
 		_label("山路全程练习",210,23)
 		_label("按领骑提示通过分岔和合流",266,16,GREY)
@@ -235,6 +239,14 @@ func refresh() -> void:
 				item.grab_focus()
 				break
 
+func _switch_map() -> void:
+	if room.state != Room.State.HOME:
+		return
+	var path := "res://main.tscn" if room.route else "res://levels/forest_bridge/forest_bridge.tscn"
+	if get_tree().change_scene_to_file(path) != OK:
+		room.notice = "地图载入失败"
+		refresh()
+
 func _rebuild() -> void:
 	reservation = null
 	running = room.state == Room.State.RUNNING
@@ -264,6 +276,9 @@ func _rebuild() -> void:
 		if room.notice and (room.host_retry or room.retry_address):
 			var again := _button("重新建房" if room.host_retry else "重新连接", 605, room.retry if room.host_retry else _join)
 			again.size.y = 39
+		elif not room.route or room.route.route_id == Forest.ID:
+			var title := "切换地图    ·    松岭训练场" if room.route else "切换地图    ·    林间桥"
+			_button(title, 599, _switch_map).size.y = 43
 		return
 	var exit_title := "取消连接" if room.state == Room.State.CONNECTING else "离开房间"
 	_button("退出练习" if room.practice else exit_title, 568, room.leave)
@@ -421,6 +436,13 @@ func _process(_delta: float) -> void:
 		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
 		if f.has("trail"):
 			feedback.text = "已完成山路    ·    CP %02d    ·    跌落 %d 次" % [f.cp,f.falls]
+			if room.practice and f.trail.route == Forest.ID:
+				var times := PackedStringArray()
+				var last := 0
+				for tick in room.run.split_ticks:
+					times.append("%.1f" % ((tick-last)/60.0))
+					last = tick
+				feedback.text = "分段用时（秒）  " + " / ".join(times)
 		return
 	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"
 	if room.practice and f.leg != leg:
@@ -445,6 +467,8 @@ func _process(_delta: float) -> void:
 		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
 	if f.tick < (35 if room.practice and f.reason in ["resume", "reset"] else 120) and f.reason != "start":
 		tip = {"resume":"连接恢复","reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
+		if f.has("trail") and f.reason == "miss":
+			tip = "偏离路线 · 已回到检查点"
 		if room.practice and f.reason in ["resume", "reset"]:
 			tip = "继续练习" if f.reason == "resume" else "已回到检查点"
 	cue.text = _ride_hint(tip) if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]

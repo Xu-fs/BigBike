@@ -1,8 +1,18 @@
 # BigBike 开发交接
 
+## V0.5-01 林间桥主线原型
+
+开发基线为 `d65980d`，沿用协议 5 和现有构建号，本次交付为源码原型。主页切换到林间桥后再选模式，或直接启动[关卡场景](native/levels/forest_bridge/forest_bridge.tscn)。离线选择任意腿位，另一侧由 AI 控制。双人需要相同源码和地图。
+
+- [主线配置](native/levels/forest_bridge/forest_route.gd)定义七段道路，复用 TrailRoad、TrailProgress 和房主权威物理。[场景装饰](native/levels/forest_bridge/forest_scenery.gd)只负责显示。记录、里程与复测命令见[本轮验证](docs/qa/V0.5-01.md)。
+- Windows 已通过左右腿离线回放、六处复位、林间桥同机双进程断线回座与完赛、原训练场双进程回归。旧松岭配置固定样本仍失败，未修改校验标准。Windows 与 Mac 实体互联、实体手柄、真人首通仍待测。
+- 下一步先试玩弯道、坡度和重试距离，记录难点。V0.5-02 再接入房主同步木闸与断桥捷径。
+
+## 上一阶段 V0.4.2
+
 **本轮交付**　[联机稳定性](docs/qa/V0.4.1-05.md)与[双路线测试山路](docs/qa/V0.4.2-05.md)。Mac 已跑 24 组自动回归、双路线 AI 与 ENet。两端使用同一构建和路线参数。`--bb-route=ridge` 走主线引导，`--bb-route=cut` 走捷径引导。无参数仍为松岭。日志在 `builds/network-041-20261230-105920/`。
 
-**下一步**　先按本次提交核对 Windows CI，补 Windows 与 Mac 四组实体互联和手柄实测。Windows 旧相位超限未确定根因，见[相位诊断](docs/qa/V0.4.1-01.md)。补测山路在不同帧率和窗口下的引导与接缝，再评估「林间桥」。尚未开发 V0.5。
+**下一步**　先按本次提交核对 Windows CI，补 Windows 与 Mac 四组实体互联和手柄实测。Windows 旧相位超限未确定根因，见[相位诊断](docs/qa/V0.4.1-01.md)。补测山路在不同帧率和窗口下的引导与接缝，继续跟进跨平台实测。
 
 **入口**　[路网](native/levels/trail_route.gd)、[测试路线](native/levels/fork_trial.gd)、[进度](native/ride/trail_progress.gd)、[配对日志工具](tools/compare_pair.py)。阶段记录按编号存于 docs/qa。下方历史数据属于上一版。
 
