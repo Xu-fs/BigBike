@@ -1,6 +1,6 @@
 extends RefCounted
 ## Presentation only. A guide never advances checkpoints or mutates the snapshot.
-const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
+const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Layout = preload("res://levels/park_layout.gd")
 
@@ -24,21 +24,7 @@ static func section(layout: Layout, gate: int, m: float, wet_stop: bool) -> Stri
 
 static func trail_hint(f: Dictionary) -> String:
 	if f.trail.route == Forest.ID:
-		if f.trail.segment == &"gate":
-			var distance: float = Timber.AT - f.trail.s
-			if distance < -1.1:
-				return "左转缓坡 · 直行断桥"
-			return "木闸 %dm · %s" % [maxi(0,ceili(distance)),Timber.signal_name(f.trail.timber)]
-		if f.trail.segment == Forest.SHORT:
-			var left: float = Forest.LIP - f.trail.s
-			if left < -5:
-				return "准备合流 · 松脚控速"
-			if left <= 1.4:
-				return "松开 W · 稳住车身"
-			if left < 9:
-				return "按住 W · 坡唇松开"
-			return "断桥 %dm · 目标 27 km/h" % ceili(left)
-		return "林间桥 · 抵达营地" if f.done else Forest.HINTS.get(f.trail.segment, Forest.TITLE)
+		return "林间桥 · 抵达营地" if f.done else Challenges.caption(f)
 	if f.done:
 		return "山路测试完成"
 	if f.trail.fork:

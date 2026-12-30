@@ -6,11 +6,11 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ## 林间桥
 
-主页可在松岭和林间桥之间切换，或从仓库根目录运行 `godot --path native res://levels/forest_bridge/forest_bridge.tscn`。林间桥继承主场景，在创建道路和房间前注入独立路线。修改[控制点与路面](levels/forest_bridge/forest_route.gd)时，检查[地形与地标](levels/forest_bridge/forest_scenery.gd)、分段复位及[回放测试](tests/forest_bridge.gd)。地形目前假设路段沿负 Z 推进，调整溪谷或运木场时需要同步对应装饰坐标。当前只开放全程骑行，离线可在准备页点「AI 领骑」换推荐路线，实际分支由车轮通过 CP05 的位置决定。
+主页可在松岭和林间桥之间切换，或从仓库根目录运行 `godot --path native res://levels/forest_bridge/forest_bridge.tscn`。林间桥继承主场景，在创建道路和房间前注入独立路线。修改[控制点与路面](levels/forest_bridge/forest_route.gd)时，检查[地形与地标](levels/forest_bridge/forest_scenery.gd)、分段复位及[回放测试](tests/forest_bridge.gd)。地形目前假设路段沿负 Z 推进，调整溪谷或运木场时需要同步对应装饰坐标。当前本地地图修订 forest_bridge_v3（旧双路线为 v2），仍只开放全程骑行，离线可在准备页点「AI 领骑」换推荐路线，实际分支由车轮通过 CP05 的位置决定。
 
 - 运木场的[木闸](levels/forest_bridge/timber_gate.gd)按房主物理帧推进。绿灯通行，黄灯准备停车，红灯按住 S 共同制动，看到绿灯再起步。碰闸回 CP04。
-- 溪谷左转走缓坡木桥，直行挑战断桥。直行时两人提前交替踩踏，目标 27 km/h，接近起跳坡时按住 W，在坡唇前松开。落水回本分支的 CP05。按 R 可以复位，双人需要共同确认。两条路在 CP06 合流。
-- 协议 6 在林间桥快照中带上房主闸门相位。协议 5 需同步更新。复测可用 `python3 tools/test_lan.py --app "$GODOT" --project native --route forest`，将最后一项改为 `forest-jump` 走捷径。见[机关验收](../docs/qa/V0.5-02.md)。
+- 发卡弯建议约 13 km/h，两名玩家轮流压弯。溪谷左转走低抓地力湿滑木桥，建议约 13 km/h；直行挑战断桥。直行时两人提前交替踩踏，目标 27 km/h，接近起跳坡时按住 W，在坡唇前松开。落水回本分支的 CP05。按 R 可以复位，双人需要共同确认。两条路在 CP06 合流。最后 34 m 进入冲刺阶段，两人交替踩踏。练习纪录按新赛道签名隔离，保留旧版纪录。
+- 协议 6 在林间桥快照中带上房主闸门相位。协议 5 需同步更新。复测可用 `python3 tools/test_lan.py --app "$GODOT" --project native --route forest`，将最后一项改为 `forest-jump` 走捷径。见[最新玩法验收](../docs/qa/forest-gameplay.md)与[原机关验收](../docs/qa/V0.5-02.md)。两端必须使用相同修订，旧地图签名不能混联。
 
 ## 山路测试入口
 

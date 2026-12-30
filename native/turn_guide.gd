@@ -1,5 +1,7 @@
 extends Control
 ## Local, read-only steering aid. Positive bike steer points left on screen.
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
+const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 const Layout = preload("res://levels/park_layout.gd")
 const Line = preload("res://ride/riding_line.gd")
 const Map = preload("res://course_map.gd")
@@ -39,6 +41,11 @@ static func target(f: Dictionary, course: Layout) -> float:
 	return Line.steer(f, course)
 
 static func coast(f: Dictionary, course: Layout) -> bool:
+	if f.has("trail") and f.trail.route == Forest.ID:
+		var phase := Challenges.phase(f)
+		if phase in [&"approach",&"load",&"release",&"sprint"]:
+			return false
+		return f.active == -1 and f.pending == -1 and f.speed >= Challenges.pace(f)
 	if f.has("trail") and f.trail.segment == &"jump":
 		return false
 	return f.gate < course.gate_count and f.active == -1 and f.pending == -1 and f.speed >= COAST_SPEED

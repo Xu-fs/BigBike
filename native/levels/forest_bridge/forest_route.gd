@@ -1,7 +1,7 @@
 extends RefCounted
 ## The road, AI, checkpoints and scenery all sample this centreline (metres).
 const Route = preload("res://levels/trail_route.gd")
-const ID := &"forest_bridge_v2"
+const ID := &"forest_bridge_v3"
 const SHORT := &"jump"
 # 73 m approach, then a 4 m ramp. The gap follows the diagonal between decks.
 const LIP := 73.0 + sqrt(16.0 + 0.64 * 0.64)
@@ -10,10 +10,10 @@ const TITLE := "林间桥 · 双路线"
 const HINTS := {
 	&"camp": "林场营地 · 交替踩踏",
 	&"rise": "林间缓坡 · 保持节奏",
-	&"bends": "连续弯道 · 轮流压弯",
+	&"bends": "连续发卡弯 · 轮流压弯",
 	&"logs": "碎石下坡 · 松脚控速",
 	&"gate": "运木场 · 穿过木闸",
-	&"creek": "缓坡木桥 · 稳住方向",
+	&"creek": "湿滑木桥 · 松脚控速",
 	SHORT: "断桥捷径 · 提前加速",
 	&"summit": "山顶营地 · 冲向终点",
 }
@@ -26,8 +26,11 @@ static func build() -> Route:
 		Vector3(6,0,-37), Vector3(6,0,-52)])
 	_append(route, &"rise", 0, [Vector3(6,0,-68), Vector3(-9,1,-104),
 		Vector3(-40,2.4,-140), Vector3(-46,3,-166), Vector3(-46,3,-180)])
-	_append(route, &"bends", 0, [Vector3(-46,3,-194), Vector3(-18,3,-230),
-		Vector3(10,3,-261), Vector3(-9,3,-295), Vector3(-21,3,-320), Vector3(-21,3,-334)])
+	_append(route, &"bends", 0, [Vector3(-46,3,-194), Vector3(-28,3,-205), Vector3(-13,3,-207),
+		Vector3(-9,3,-214), Vector3(-12,3,-225), Vector3(-29,3,-234),
+		Vector3(-32,3,-243), Vector3(-26,3,-254), Vector3(-12,3,-265),
+		Vector3(-8,3,-274), Vector3(-12,3,-285), Vector3(-23,3,-300),
+		Vector3(-21,3,-320), Vector3(-21,3,-334)])
 	_append(route, &"logs", 1, [Vector3(-21,3,-349), Vector3(-2,2,-387),
 		Vector3(36,0,-426), Vector3(41,-0.5,-450), Vector3(41,-0.5,-464)])
 	_append(route, &"gate", 0, [Vector3(41,-0.5,-479), Vector3(35,-0.5,-495),

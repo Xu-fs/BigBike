@@ -3,6 +3,7 @@ extends SceneTree
 const Room = preload("res://session.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Line = preload("res://ride/riding_line.gd")
+const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 var failed := false
 
 func _initialize() -> void:
@@ -73,6 +74,15 @@ func ride(seat: int, fast := false) -> int:
 		room._process(0)
 	var previous := {}
 	var cp := 0
+	var turn_left := false
+	var turn_right := false
+	var wet_seen := false
+	var max_compression := 0.0
+	var both_loaded := false
+	var released := false
+	var sprint_peak := 0.0
+	var sprint_start: Array = []
+	var sprint_end: Array = []
 	for i in 21000:
 		var f := room.sample
 		if f.done or f.attempt > cp + 1:
@@ -87,6 +97,22 @@ func ride(seat: int, fast := false) -> int:
 					failed = true
 				previous.clear()
 				f = room.sample
+		if f.trail.segment == &"bends":
+			turn_left = turn_left or f.steer > 0.065
+			turn_right = turn_right or f.steer < -0.065
+		if f.trail.segment == &"creek":
+			wet_seen = wet_seen or f.surface == 2
+		if f.trail.segment == Forest.SHORT:
+			if Challenges.phase(f) == &"load":
+				max_compression = maxf(max_compression, f.compression)
+				both_loaded = both_loaded or f.crouching == 2
+			if Challenges.phase(f) == &"release" and f.trail.s < Forest.LIP and f.crouching == 0:
+				released = true
+		if Challenges.phase(f) == &"sprint":
+			if sprint_start.is_empty():
+				sprint_start = f.valid.duplicate()
+			sprint_end = f.valid.duplicate()
+			sprint_peak = maxf(sprint_peak, f.speed)
 		var keys := Line.command(f, seat-1, room.layout)
 		for key in keys:
 			if previous.get(key,0) != keys[key]:
@@ -108,6 +134,19 @@ func ride(seat: int, fast := false) -> int:
 	if not r.done or r.attempt != (1 if seat == 1 else 7) or r.cp != 6 or room.settlements != 1 \
 			or room.run.split_ticks.size() != 7 or room.run.split_ticks.back() != room.drill.ticks:
 		printerr("FAIL forest full ride")
+		failed = true
+	print("CHALLENGES seat=",seat," fast=",fast," left=",turn_left," right=",turn_right,
+		" wet=",wet_seen," both_loaded=",both_loaded," compression=",max_compression,
+		" released=",released," sprint_peak=",sprint_peak," sprint_valid=",sprint_start," -> ",sprint_end)
+	if not turn_left or not turn_right or (not fast and not wet_seen):
+		printerr("FAIL forest turn handoff or wet contact")
+		failed = true
+	if fast and (not both_loaded or not released or max_compression < 0.065):
+		printerr("FAIL cooperative jump load and release")
+		failed = true
+	if sprint_peak < 5.0 or sprint_start.size() != 2 or sprint_end.size() != 2 \
+			or (sprint_end[0] <= sprint_start[0] or sprint_end[1] <= sprint_start[1]):
+		printerr("FAIL sprint speed or alternating strokes")
 		failed = true
 	var elapsed := room.drill.ticks
 	park.free()

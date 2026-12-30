@@ -28,6 +28,7 @@ const Navigation = preload("res://menu_navigation.gd")
 var pad := false
 var leave_button: Button
 var leave_until := 0
+const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 const CourseGate = preload("res://levels/forest_bridge/timber_gate.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Guide = preload("res://levels/route_guide.gd")
@@ -481,6 +482,10 @@ func _process(_delta: float) -> void:
 				tip = "按住 S 合力刹停 · %.1f 秒后通行" % ((CourseGate.PERIOD - f.trail.timber) / 60.0)
 			elif f.trail.timber >= CourseGate.WARN:
 				tip = "木闸即将关闭 · 准备制动"
+	if f.has("trail") and f.trail.route == Forest.ID and f.trail.segment != &"gate":
+		var challenge := Challenges.action_tip(f,leg)
+		if not challenge.is_empty():
+			tip = challenge
 	if f.votes > 0:
 		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
 	if f.tick < (35 if room.practice and f.reason in ["resume", "reset"] else 120) and f.reason != "start":

@@ -37,9 +37,15 @@ def run(folder, name, fps=60):
         'trail_ride': 'trail riding checks finished',
         'forest_bridge': 'forest bridge checks finished',
         'forest_obstacles': 'forest obstacle checks finished',
+        'forest_environment': 'forest environment checks finished',
+        'forest_gameplay': 'forest gameplay checks finished',
     }
     if name in markers and markers[name] not in data:
         raise RuntimeError(f'{name} replay did not reach its final check')
+    if name in ('forest_environment', 'forest_gameplay', 'forest_bridge'):
+        for line in data.splitlines():
+            if line.startswith(('FOREST ART ', 'FOREST GAMEPLAY ', 'CHALLENGES ')):
+                print(line)
     if name == 'forest_obstacles':
         for line in data.splitlines():
             if line.startswith(('FOREST CONFIG ', 'GATE ', 'CROSS ', 'RETRY ')):
@@ -92,6 +98,6 @@ if __name__ == '__main__':
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
                      'course_modules', 'ride_config', 'rejoin', 'practice', 'practice_records',
-                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles'):
+                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles', 'forest_environment', 'forest_gameplay'):
             run(Path(work), test)
         compare(Path(work))
