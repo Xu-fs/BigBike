@@ -63,13 +63,16 @@ class Client:
         tmp.rename(self.path / f'{self.n}.cmd')
         self.n += 1
 
-    def wait(self, timeout=10, **expected):
+    def wait(self, timeout=10, *, min_tick=None, **expected):
         deadline = time.monotonic()+timeout
         state = None
         while time.monotonic() < deadline and self.p.poll() is None:
             try:
                 state = json.loads((self.path / 'state.json').read_text(encoding='utf-8'))
             except (OSError, ValueError):
+                time.sleep(.01)
+                continue
+            if min_tick is not None and state['tick'] < min_tick:
                 time.sleep(.01)
                 continue
             if state['seq'] == self.n and all(state[k] == v for k,v in expected.items()):
@@ -474,8 +477,10 @@ def experience_only(a,b):
     for player in (a,b):
         player.wait(role=[1,2])
         player.send('ready')
+    # The start snapshot already occupies tick 0. Injecting a finish before
+    # physics advances would give playback a duplicate tick on the guest.
     for player in (a,b):
-        player.wait(state=4,attempt=1)
+        player.wait(state=4, attempt=1, min_tick=1)
     a.send('test_finish')
     for player in (a,b):
         state = player.wait(done=True,settled=1)

@@ -1,13 +1,14 @@
 # BigBike 开发交接
 
-## 第四阶段 · 游戏体验（P2，本地交付，待上传）
+## 第四阶段 · 游戏体验（P2，[PR #4](https://github.com/p1ggy929/BigBike/pull/4)）
 
-上游 PR #3 已合并至 `c1b8def`，其文件树与本地 `ec08421` 相同。当前继续在 `feature/forest-environment` 的工作区开发，按用户最新要求，本轮仅进行本地提交，不自动推送或创建 PR。新版通讯协议 7，双方应一起升级；不改既有赛道几何或物理参数。
+基线为 PR #3 合并提交 `c1b8def`。本轮来自 `Xu-fs/BigBike:feature/forest-environment` 的 `6b3306c`，通讯协议升级到 7。双方需一起升级，赛道几何和物理参数保持不变。
 
 - **选择与表现**　[HUD](native/hud.gd)、[CourseMap](native/course_map.gd) 新增路线选择及真实路网缩略图、剩余距离、检查点动画和结算；[Main](native/main.gd) 利用原有三秒倒数播放可关闭的开场镜头。
 - **体验模块**　[RideExperience](native/levels/ride_experience.gd) 提供只读距离估算、曲线预警、原因映射、分段格式及纪录 key。Pine Ridge 双圈剩余距离按门估算，林间桥分岔前随建议路线变化。H 可关闭游戏内提示。
 - **权威计时与重赛**　[CourseRun](native/ride/course_run.gd) 累计 60 Hz 骑行时间与检查点时间，快照由 [Session](native/session.gd) 同步；高速路网快照紧凑编码，完整可靠快照保留诊断字段。结算后练习保留设置一键开跑，双人须双方确认并保留连接与腿位，重新计时。完整赛道纪录文件 `course-results-v1.json` 单独保存，按配置、分支、模式、腿与辅助隔离。
-- **验证**　Windows 最终 29 组自动回归与 24 组帧率对照通过；实际 OpenGL 界面渲染与松岭完整 ENet 回归通过。林间桥两路线实跑完赛、两端时间一致；原长流程的重赛断言顺序错误已修正，松岭及林间桥短程终点 ENet 夹具通过，长流程修正版尚未完整复跑。详见[第四阶段 QA](docs/qa/forest-experience.md) 和本地 `builds/qa-experience-20261230/`，保留首次网络检验、MTU 修复及断言失败记录。仍待真人试玩、Mac、实体双机、低配机验证；手册 V0.5-03 的分阶段教学淡出和完整合作统计并未全部完成。
+- **验证**　Windows 作者自测和 macOS 复核均通过 29 组回归与 24 组帧率对照。Mac 同机 ENet 跑完松岭、林间桥两条路线及林间桥双人重赛。短程终点测试曾在开局帧注入结算，现等待两端进入后续物理帧再注入，保留原有计时、去重和重赛断言。详情见[第四阶段 QA](docs/qa/forest-experience.md)。
+- **下一步**　核对合并提交的 Windows CI，补实体双机、真人首通和低配机帧时间。手册 V0.5-03 仍缺教学提示的分阶段淡出、最长连续交替和共同重试次数。
 
 
 ## 林间桥第三阶段 · 特色玩法（P1，PR #3 已合并）
