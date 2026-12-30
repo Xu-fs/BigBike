@@ -5,12 +5,14 @@ var rng := RandomNumberGenerator.new()
 var groups := {}
 var meshes := {}
 var material := StandardMaterial3D.new()
+var wind_material := ShaderMaterial.new()
 
 func build(terrain: Terrain) -> void:
 	rng.seed = 427
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 1
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	wind_material.shader = preload("res://presentation/vegetation_wind.gdshader")
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = 0.55
 	trunk.bottom_radius = 1.0
@@ -142,7 +144,9 @@ func _flush() -> void:
 			mm.set_instance_color(i,list[i][1])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
-		node.material_override = material
+		node.material_override = wind_material if kind in [&"crown",&"grass"] else material
+		if kind in [&"crown",&"grass"]:
+			mm.custom_aabb = mm.get_aabb().grow(0.65)
 		node.position = origin
 		if kind == &"grass":
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

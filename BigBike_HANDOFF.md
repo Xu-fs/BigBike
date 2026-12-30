@@ -1,5 +1,24 @@
 # BigBike 开发交接
 
+## V0.7 表现层合并交付（01、02、03 子项）
+
+- 将车模、骑手与动作、音效及动态环境合为一次本地提交，基线仍为 `0e784c7`（与上游 `6672a6d` 文件树一致）。保留协议 7、原物理与路线规则，不包含正在单独开发的玩法；交付分支 `Xu-fs/BigBike:feature/forest-environment`。
+- 合并后的 Windows 源码版重新导入，5,415 姿态样本、音画专项（headless 和 Compatibility 真实窗口）、29 组自动回归与 24 组帧率对照均通过。复测记录在本机 `builds/qa-v07-integrated-253b54b8/`，保留既有 Jolt 作业数及 headless 退出 ObjectDB 警告。
+- 合并后追加 `python tools/test_lan.py --app "$env:GODOT" --project native --finish`：前置练习、配置校验、10 次加入循环、同机双端完整完赛与唯一结算、断线恢复和换房主第一腿位通过；最后换房主第二腿位的倒计时断言失败（等待 `state=3, seconds=3`，最终观察到 `state=4, seconds=0`，客户端仍在运行）。详细日志 `lan.log`，测试退出码 1。尚未定位原因，不能声称合并版完整 LAN 验收通过。未修改联机实现、测试判据或反复重跑以消除失败；保留此前各功能验收的通过记录，建议先以草稿 PR 评审并进一步排查。
+- 本次提交不包含本机 Skills、构建产物和预览素材。仍需 macOS、实体双机、真人体验与低配性能正式验收，也不代表完整 V0.7 已发布。原手册 V0.7-01 的 Blender 原始工程仍待补。
+
+## 山地车与骑手（V0.7-01、02 本地表现）
+
+- **入口**　[车架和传动](native/mtb/bicycle.gd)、[装备](native/mtb/cyclist.gd)由 [Rider](native/rider.gd) 组装，主场景把插值后的公共曲柄相位与只读渲染帧交给 Rider。相机和音画模块仍各自读取原有数据。车轮、握把和手脚的变换由 Rider 统一写入。
+- **验证**　基线为本地 `0e784c7`，文件树与上游合并提交 `6672a6d` 一致。Windows 通过 5,415 组姿态采样、29 组回归、24 组帧率对照及同机双进程完赛。复测步骤及首轮问题记录见[车模 QA](docs/qa/V0.7-01.md)和[动作 QA](docs/qa/V0.7-02.md)。本地输出位于 `builds/qa-rider-local/`。
+- **待验证**　现用程序化分件与双段逆向运动学，GLB 仅含静态装配姿态。尚缺 Blender 原始工程、macOS 实测、实体双机验证及低配机性能数据。
+
+## 音效与动态环境预研（V0.7-03 子项，本地）
+
+- **范围**　基线为 PR #4 合并后的 `6672a6d` 文件树。本次仅实现音画表现，未改变物理、路网、检查点、联机协议或成绩。骑手与自行车模型有独立并行改动，不属于本项。
+- **入口**　[本地表现桥](native/presentation/ride_presentation.gd) 接收已有渲染快照，[音频混合](native/presentation/ride_audio.gd) 处理踏频、滑行、路面、制动、落地与结算，[动态环境](native/presentation/forest_fx.gd) 负责林间桥天气和粒子。F6 打开设置，M 静音；音量与天气保存于本机 `user://presentation.cfg`。
+- **验证与接手**　[音画专项 QA](docs/qa/ride-presentation.md) 记录 Windows 真实渲染、音频总线和混合录音、动态效果、未测项及复测命令。动态天气仅改变本机视觉和环境声音。正式 V0.7-03 的跨平台实测与后续 V0.7-04 性能验收仍需完成。
+
 ## 第四阶段 · 游戏体验（P2，[PR #4](https://github.com/p1ggy929/BigBike/pull/4)）
 
 基线为 PR #3 合并提交 `c1b8def`。本轮来自 `Xu-fs/BigBike:feature/forest-environment` 的 `6b3306c`，通讯协议升级到 7。双方需一起升级，赛道几何和物理参数保持不变。

@@ -17,6 +17,7 @@ var distance := 3.52
 var elevation := 0.19
 var intro_elapsed := 0.0
 var intro_active := false
+var presentation: Node3D
 
 func _enter_tree() -> void:
 	# Inject the same layout before either child builds colliders or starts a room.
@@ -48,6 +49,12 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(room)
+	# Client presentation consumes existing snapshots. Skip audio/particles on headless servers/tests.
+	if DisplayServer.get_name() != "headless":
+		presentation = preload("res://presentation/ride_presentation.gd").new()
+		presentation.name = "RidePresentation"
+		add_child(presentation)
+		presentation.setup($Trail,forest_bridge)
 	room.changed.connect(_on_state)
 	Input.joy_connection_changed.connect(_on_pad_changed)
 	_update_camera()
@@ -146,7 +153,6 @@ func _on_state() -> void:
 	if not riding:
 		$Trail.show_gate(-1)
 		seen_attempt = 0
-		$Rider.wheels[1].rotation.y = 0
 		$Rider.transform = Transform3D.IDENTITY
 		$Rider.pose(0.44)
 		for i in 2:
@@ -170,6 +176,8 @@ func _process(delta: float) -> void:
 		else:
 			_update_camera()
 	var frame := room.render_frame()
+	if presentation != null:
+		presentation.update_presentation(frame,riding and not room.paused,$Rider.position,delta)
 	if not riding or frame.is_empty():
 		return
 	var weight := 1.0 if seen_attempt != frame.attempt else 1.0-exp(-28*delta)
@@ -183,8 +191,8 @@ func _process(delta: float) -> void:
 	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
 	$Rider.rotation.y = lerp_angle($Rider.rotation.y, frame.heading, weight)
 	$Rider.rotation.z = lerpf($Rider.rotation.z, frame.roll, weight)
-	$Rider.pose(frame.angle if weight==1.0 else lerp_angle($Rider.phase,frame.angle,weight))
+	var phase: float = frame.angle if weight==1.0 else lerp_angle($Rider.phase,frame.angle,weight)
+	$Rider.pose(phase,frame,0.0 if room.paused else delta)
 	for i in 2:
-		$Rider.wheels[i].basis = Basis(Vector3.UP,frame.steer if i==1 else 0.0) * Basis(Vector3.RIGHT,-frame.spin)
 		$Trail.show_contact(i,frame.points[i],debug_contacts and frame.loads[i]>0)
 	chase.follow(camera, $Rider, frame, delta, yaw, elevation, distance)
