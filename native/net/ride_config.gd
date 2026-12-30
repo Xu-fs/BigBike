@@ -1,5 +1,6 @@
 extends RefCounted
 ## Wire format for compatibility, independent of resource names and local settings.
+const Encoding = preload("res://net/config_encoding.gd")
 const Layout = preload("res://levels/park_layout.gd")
 const Tuning = preload("res://physics/tuning.gd")
 const CourseRun = preload("res://ride/course_run.gd")
@@ -21,4 +22,4 @@ static func signature(course: Layout, cfg: Tuning, rules := RULES) -> String:
 			if field.name != "assist":
 				tuning[field.name] = cfg.get(field.name)
 	var data := [rules, Engine.physics_ticks_per_second, CourseRun.VOTE_TICKS, road, tuning]
-	return JSON.stringify(data, "", true, true).sha256_text()
+	return Encoding.digest(data)

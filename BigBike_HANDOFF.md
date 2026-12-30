@@ -8,6 +8,10 @@
 
 **开发基线**　`8f82530` → 工作区 `0.4.2-05` · 协议 5 · Godot 4.5.1 Standard。构建号来自 [desktop-version.txt](tools/desktop-version.txt)。源码直跑使用开发标识，跨机核对修订与实际导出包。开始工作前按 [AGENTS.md](AGENTS.md) 重新检查 PR 和分支。版本历史见 [CHANGELOG](CHANGELOG.md)，任务状态见[清单](BigBike-开发清单.md)。
 
+## 联机配置修复
+
+基线 `d65980d` 的 [Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52671187430) 两轮双进程通过，随后松岭固定样本失败。已将[房间配置](native/net/ride_config.gd)和[路网](native/levels/trail_route.gd)统一到[公共编码](native/net/config_encoding.gd)。两台电脑需同时更新，即使构建号相同也不能混用旧版。见[三组固定样本](docs/qa/V0.4.1-02.md)和[山路多帧率回放](docs/qa/V0.4.2-05.md)。Mac 24 组回归与 30/60/144 FPS 对照通过。松岭双进程互换房主全程通过，四组相位检查最大原始差 0.003008 rad。山路 `--route ridge` 与 `--route cut` 均通过双进程复位、断线回座、合流和单次结算。日志在 `builds/compat-pr2.7Tubb0jm/`，提交后按 SHA 核对 Windows CI。
+
 ## 从仓库根目录复测
 
 将 `GODOT` 设为 Godot 4.5.1 Standard 可执行文件的绝对路径。源码回归先导入资源。以下命令在新终端执行，将临时目录放在仓库内，导出时需使用匹配模板。

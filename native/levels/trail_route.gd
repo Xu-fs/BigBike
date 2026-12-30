@@ -1,5 +1,6 @@
 extends Resource
 ## A finite route network. A segment owns its incoming checkpoint at 4 m.
+const Encoding = preload("res://net/config_encoding.gd")
 const Segment = preload("res://levels/trail_segment.gd")
 const ENTRY := 4.0
 const START := 2.0
@@ -60,4 +61,4 @@ func signature() -> String:
 				points.append([v.x,v.y,v.z])
 		rows[item.segment_id] = [item.width, item.shoulder, item.surface, item.reverse, item.rails,
 			item.gap.x, item.gap.y, item.successors, item.curve.bake_interval, points]
-	return JSON.stringify([route_id, first, START, ENTRY, FINISH_MARGIN, rows], "", true, true).sha256_text()
+	return Encoding.digest([route_id, first, START, ENTRY, FINISH_MARGIN, rows])
