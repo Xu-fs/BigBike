@@ -47,6 +47,14 @@ func _initialize() -> void:
 	check(saved.completed(1, 2) == 1, "another instance keeps prior rows")
 	book.open(layout)
 	check(book.completed(1, 2) == 2, "second drill on original layout")
+	# A changed trail can keep the same title; do not compare different lengths.
+	saved.open(layout,"forest-v3")
+	check(saved.completed(1,2)==0,"revised route isolated")
+	saved.record(Drill.FULL,1,2,4000)
+	book.open(layout)
+	check(book.completed(1,2)==2,"legacy records remain intact")
+	saved.open(layout,"forest-v3")
+	check(saved.lookup(Drill.FULL,1,2).get("best")==4000,"revised route record persisted")
 	for invalid in ['{', '{"version":2,"records":{}}', '{"version":1,"records":{"id":{"wins":-1}}}']:
 		var stream := FileAccess.open(file, FileAccess.WRITE)
 		stream.store_string(invalid)

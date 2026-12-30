@@ -1,5 +1,25 @@
 # BigBike 开发交接
 
+## 林间桥第三阶段 · 特色玩法（P1，PR 待评审）
+
+开发基线 `a92a011`，交付分支 `Xu-fs/BigBike:feature/forest-environment`，第二、第三阶段合并为一次 PR 交付，目标为上游 `main`，等待队友评审，不直接合并。详见[特色玩法验收](docs/qa/forest-gameplay.md)。
+
+- **地图**　林间桥路线升级 `forest_bridge_v3`。旧 `forest_bridge_v2` 仍只在历史基线存在。紧弯三次交替，木闸及双分支、断桥几何、CP 编号和共同复位语义不变。新版道路总长约 990.74 m（扣除起终点余量，主线实际约 987 m，捷径约 966 m）。
+- **模块**　[ForestChallenges](native/levels/forest_bridge/forest_challenges.gd) 作为只读阶段策略统一 AI 节奏、刹车、压车/释放、冲刺和 HUD；[RidingLine](native/ride/riding_line.gd)、[RouteGuide](native/levels/route_guide.gd)、[HUD](native/hud.gd) 消费权威快照。湿木板沿用 Project Tuning 的真实摩擦系数 0.31，硬土为 0.83，不修改旧松岭物理。地图新版签名自动使两端配置不同的联机被拒绝，新练习成绩按路线签名存储，保留旧成绩。
+- **美术联动**　新紧弯的地形净空增加弧长采样与二维距离，不再只用同 Z 横向距离。湿桥与干桥色泽区分，方向路标及冲刺箭头沿真实切线摆放。当前 25 地形块、217 批、10,669 植被/岩草实例、1,752 路面采样点最大地形高度差 −0.38 m，装饰无碰撞。
+- **回归**　Windows 全量 28 命名测试和 24 组帧率对照通过；低速断桥按原规则复位，加速后可越过，两个玩家共同下压达到 0.078 m 压缩并在坡唇前松开，三套完整骑行均到 CP06 完赛，最后直道峰值约 27.7～28.0 km/h。Windows 同机真实 ENet 双进程的缓坡和断桥完整测试均通过（复位、重连、检查点、唯一结算，各核对 587 个共同 tick 闸门信号）。对两种材质从 6 m/s 合力制动的实际距离为 3.36 m（硬土）/5.68 m（湿木）。最新 QA 日志位于 `builds/qa-forest-gameplay-20261230/`。保留 Jolt 作业上限警告，未定位根因。没有真人、macOS、外网和低配机帧率结论。
+- **试玩**　现有 Godot 4.5.1 启动 `native/levels/forest_bridge/forest_bridge.tscn`。先单人或双人走湿桥，随后在练习准备页改 AI 领骑为断桥。H 可关提示。评审与试玩确认后再合并。后续手册 V0.5-03 的分段教学淡出和共同结算统计未完成。
+
+## 林间桥第二阶段 · 自然环境与美术（P1）
+
+开发基线 `a92a011`（队友 V0.5-02）；分支 `feature/forest-environment`。以下为第二阶段验收时的历史数据；第三阶段已进一步调整地形净空和路线。构建 `0.5.0-02`、协议 6 不变。本轮仅表现层，不替代手册中的 V0.5-03，也不改变路线、碰撞、进度、AI、木闸权威相位或联机配置。详情见[自然环境验收](docs/qa/forest-environment.md)。
+
+- **模型与扩展**　[地形](native/levels/forest_bridge/forest_terrain.gd) 根据两条 Curve3D 路线与固定种子噪声生成分块山地、溪谷和河床；[植被](native/levels/forest_bridge/forest_vegetation.gd) 独立使用 64 m 空间批次和 MultiMeshInstance3D；[装饰](native/levels/forest_bridge/forest_scenery.gd) 负责木桥、木屋、营地、路标、河流与瀑布，保留木闸及断桥警告。地形和装饰没有物理体。未来地图可复用这些表现层思想，具体河流位置和林间桥地标仍是本地图专用。
+- **光影与材质**　[Trail](native/trail.gd) 仅对林间桥设置太阳、实时阴影、环境光和距离雾；四个 shader 管理天空云层、土路碎石、地面细节和流水。松岭仍走原有表现分支。
+- **验收**　新增 [forest_environment](native/tests/forest_environment.gd) 并纳入 `tools/test_physics.py`；真实 Windows 场景检查 25 个地形块、215 个植被批次、11,037 个植被/岩草实例；1,719 个道路采样点全低于道路，其中最大地形高度差为 −0.269 m。断桥缺口无新碰撞。Windows 全量 27 个测试及 24 组帧率对照通过；Forward+ 和 Compatibility 均成功渲染十个检查视角。Jolt 作业上限警告未中断回归，根因未定位。临时证据见 `builds/qa-forest-art-1798635795992/`（本地、忽略提交）。
+- **复测与遗留**　[场景截图脚本](native/tests/forest_art_capture.gd) 必须设置 `BB_QA_DIR`，使用非 headless 模式。画风为程序化低多边形原型，水与远景仅视觉；没有可交互营地、河流物理或天气系统。尚未做 macOS 图形实测、低配机持续帧时间、实体双机及真人首通。
+- **下一步**　优先实地双路线试玩，检查分岔可辨识度、坡道视野、断桥速度提示及低配性能；玩法接手继续手册的 V0.5-03 分阶段教学和共同结算。协作使用 Fork 功能分支提交 PR，不直接推送上游 main。
+
 ## V0.5-02 林间桥木闸与双路线
 
 基线 `aa0ab51`（[PR #2](https://github.com/p1ggy929/BigBike/pull/2)）。本轮构建 `0.5.0-02`，协议 6，Godot 4.5.1 Standard。旧松岭样本已修复，前版 [Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52716846228) 通过。当前提交另按 SHA 检查 Windows CI。开始工作前按 [AGENTS.md](AGENTS.md) 检查分支和 PR。见[清单](BigBike-开发清单.md)、[版本历史](CHANGELOG.md)和[本步验收](docs/qa/V0.5-02.md)。

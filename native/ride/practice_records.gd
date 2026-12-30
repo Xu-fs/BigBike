@@ -14,11 +14,15 @@ func _init() -> void:
 		var folder := OS.get_environment("BB_QA_DIR")
 		path = folder.path_join(FILENAME) if folder.is_absolute_path() else ""
 
-func open(course: Layout) -> void:
+func open(course: Layout, revision: String = "") -> void:
 	# In-memory edits to the same .tres can change the difficulty.
-	_course = JSON.stringify([course.title, course.crossing, course.radii.x, course.radii.y,
+	var course_data := [course.title, course.crossing, course.radii.x, course.radii.y,
 		course.gates_per_loop, course.gate_radius, course.gravel_start, course.wet_start,
-		course.wet_end, course.ramp_start, course.lip, course.landing_end, course.finish], "", true, true)
+		course.wet_end, course.ramp_start, course.lip, course.landing_end, course.finish]
+	# Only new route revisions opt into an extra key; preserve old rows and legacy layouts.
+	if not revision.is_empty():
+		course_data.append(revision)
+	_course = JSON.stringify(course_data, "", true, true)
 	previous_best = 0
 	if not path.is_empty():
 		_read()

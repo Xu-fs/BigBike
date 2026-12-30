@@ -57,7 +57,7 @@ func drive(room: Room, tick: int, speed: float, ignore_gate := false) -> void:
 	var f := room.sample
 	for side in 2:
 		var keys := Line.command(f, side, room.layout)
-		if ignore_gate:
+		if ignore_gate or f.trail.segment == &"creek":
 			keys.brake = 0
 		keys.pedal = 1000 if not keys.brake and f.leg == side and (f.active == side or f.speed < speed) else 0
 		for action in keys:

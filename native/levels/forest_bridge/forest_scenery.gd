@@ -2,6 +2,10 @@ extends "res://geometry.gd"
 ## Scenery only. TrailRoad is the single source of ground and rail collisions.
 const Route = preload("res://levels/trail_route.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
+const Terrain = preload("res://levels/forest_bridge/forest_terrain.gd")
+const Vegetation = preload("res://levels/forest_bridge/forest_vegetation.gd")
+const Water = preload("res://levels/forest_bridge/forest_water.gdshader")
+const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
 var barrier := Node3D.new()
 var base_y := 0.0
@@ -17,77 +21,25 @@ var _batches := {}
 
 func build(route: Route) -> void:
 	_rng.seed = 501
-	var ground := SurfaceTool.new()
-	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var previous: Array[Vector3] = []
+	var terrain := Terrain.new()
+	terrain.name = "Landscape"
+	add_child(terrain)
+	terrain.build(route)
+	var plants := Vegetation.new()
+	plants.name = "Vegetation"
+	add_child(plants)
+	plants.build(terrain)
 	for i in route.segments.size():
 		var seg := route.segments[i]
-		if seg.segment_id == Forest.SHORT:
-			_edges(seg)
-			continue # Never join the end of the summit to the start of the fork.
-		var steps := ceili(seg.length_m() / 3.0)
-		for n in range(steps + 1):
-			if i > 0 and n == 0:
-				continue
-			var frame := seg.sample(seg.length_m() * n / steps)
-			var row := _land(ground, frame.center, previous)
-			previous = row
 		_edges(seg)
-		if i > 0 and seg.segment_id != &"creek":
+		if i > 0 and seg.segment_id not in [&"creek",Forest.SHORT]:
 			_checkpoint(seg.sample(Route.ENTRY), i)
-	var summit := route.find(&"summit")
-	var last: Vector3 = summit.sample(summit.length_m()).center
-	for n in range(1, 15):
-		previous = _land(ground, last + Vector3.FORWARD * (n * 3.0), previous)
-	_flush_ground(ground)
 	_landmarks(route)
+	_waterway(route, terrain)
 	_build_gate(route.find(&"gate").sample(Timber.AT).center)
 	_fork_signs(route)
 	_flush_batches()
 
-# Fixed X offsets keep the outer slopes from folding over in tight bends.
-func _land(mesh: SurfaceTool, p: Vector3, prev: Array[Vector3]) -> Array[Vector3]:
-	var row: Array[Vector3] = []
-	var bank := smoothstep(12.0, 27.0, absf(p.z + 639.0))
-	for dx: float in [-94,-46,-21,-10,-5,0,5,10,21,46,94]:
-		var d := absf(dx)
-		var h := -0.24 + maxf(0, d - 7.0) * (0.19 + 0.12 * sin(p.z * 0.05 + signf(dx)))
-		h += _rng.randf_range(-0.09,0.09) * maxf(0,d-6)
-		# The two decks share the valley. Keep banks and trees below both.
-		var valley := p.z < -535 and p.z > -735
-		if valley:
-			h = minf(h, -2.1)
-		var v := p + Vector3(dx,lerpf(-6.4,h,bank),0)
-		row.append(v)
-		var j := row.size()-1
-		if j > 0 and not prev.is_empty():
-			var grass := Color("53723d").lerp(Color("94ad52"), _rng.randf_range(0,0.55))
-			if d > 24:
-				grass = Color("47705a")
-			elif bank < 0.88:
-				grass = Color("697777")
-			for point in [prev[j-1],row[j-1],v,prev[j-1],v,prev[j]]:
-				mesh.set_color(grass)
-				mesh.add_vertex(point)
-		if not valley and d >= 10 and d < 50 and bank > 0.97 and _rng.randf() < 0.52:
-			_pine(v + Vector3(_rng.randf_range(-1.8,1.8),-0.5,0), _rng.randf_range(5.0,12.5))
-	return row
-
-func _flush_ground(ground: SurfaceTool) -> void:
-	ground.generate_normals()
-	var land := MeshInstance3D.new()
-	land.mesh = ground.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	land.material_override = mat
-	add_child(land)
-
-func _pine(base: Vector3, h: float) -> void:
-	_piece(&"box", base + Vector3.UP*h*0.23, Vector3(0.31,h*0.56,0.31), WOOD)
-	for layer in 3:
-		var r := h * (0.22 - layer*0.039)
-		_piece(&"cone", base + Vector3.UP*h*(0.42+layer*0.18), Vector3(r,h*0.49,r),
-			[Color("164b40"),Color("21634a"),Color("398358")][layer])
 
 func _edges(seg: Route.Segment) -> void:
 	for metre in range(0,floori(seg.length_m()),6):
@@ -103,11 +55,18 @@ func _edges(seg: Route.Segment) -> void:
 			_piece(&"box", edge+f.up*0.93, Vector3(0.18,0.16,0.18), GOLD, basis)
 			if not seg.rails:
 				_piece(&"box", edge - f.right*side*0.46 + f.up*0.022, Vector3(0.10,0.012,1.85), CREAM, basis)
-	if seg.segment_id == &"creek":
+	if seg.segment_id in [&"creek",Forest.SHORT]:
 		for n in floori(seg.length_m()*2):
-			var f := seg.sample(n*0.5+0.25)
-			_piece(&"box", f.center+f.up*0.009, Vector3(seg.width,0.018,0.47),
-				Color("915c40") if n%3 else Color("a6734d"), Basis.looking_at(f.forward,f.up))
+			var m := n*0.5+0.25
+			if seg.gap != Vector2.ZERO and m > seg.gap.x-0.45 and m < seg.gap.y+0.45:
+				continue
+			if seg.segment_id == Forest.SHORT and (m < Forest.LIP-22 or m > Forest.DECK+30):
+				continue
+			var f := seg.sample(m)
+			var wet := seg.segment_id == &"creek"
+			var colors := [Color("536561"),Color("626e66"),Color("465a56"),Color("6c7569")] if wet else [Color("8a6245"),Color("987150"),Color("76543d"),Color("a98058")]
+			_piece(&"wet_board" if wet else &"box", f.center+f.up*0.009, Vector3(seg.width,0.018,0.47),
+				colors[n%4], Basis.looking_at(f.forward,f.up))
 
 func _checkpoint(f: Dictionary, index: int) -> void:
 	for side in [-1,1]:
@@ -134,28 +93,132 @@ func _landmarks(route: Route) -> void:
 				var a := Vector3(35+side*(4.6+j*0.55+i*0.275),-1.03+i*0.47,-514)
 				rod(a,a+Vector3.FORWARD*6,0.27,WOOD)
 				rod(a,a+Vector3.BACK*0.04,0.21,Color("dba468"))
-	box(Vector3(18,-4,-639),Vector3(185,0.1,52),Color("289aab"))
-	for side in [-1,1]:
-		for i in 65:
-			var x := _rng.randf_range(-46,82)
-			if absf(x+22) < 5 or absf(x-35) < 5:
-				continue
-			var p := Vector3(x,-4.45,-639 + side*_rng.randf_range(10,19))
-			var scale_factor := _rng.randf_range(0.7,2.4)
-			_piece(&"rock",p,Vector3(1.25,0.9,1.05)*scale_factor,Color("586774"))
-		for i in 18:
-			var p := Vector3(_rng.randf_range(-57,85),-3,-639 + side*_rng.randf_range(25,32))
-			if absf(p.x+22) > 13 and absf(p.x-35) > 13:
-				_pine(p, _rng.randf_range(7,14))
-	for i in 76:
-		_piece(&"box",Vector3(_rng.randf_range(-38,76),-3.93,_rng.randf_range(-657,-621)),
-			Vector3(_rng.randf_range(0.5,3.2),0.02,0.12),Color("82d4d0"))
-	for z in range(-660,-616,8):
+	_camp_details(Vector3(-6,-0.3,-6))
+	_camp_details(end+Vector3(6,-0.3,7))
+	# Course-facing signs turn with the local tangent and stay off the riding strip.
+	for id in [&"rise",&"bends",&"logs",&"summit"]:
+		var segment := route.find(id)
+		var f := segment.sample(15)
+		var text: String = {&"rise":"林间缓坡", &"bends":"连续发卡弯", &"logs":"碎石下坡", &"summit":"山顶营地 ↑"}[id]
+		_route_post(f,text,TEAL)
+	var bends := route.find(&"bends")
+	var last_sign := -20.0
+	for m in range(12, floori(bends.length_m())-10, 2):
+		var f := bends.sample(m)
+		var before: Vector3 = bends.sample(m-3.0).forward
+		var after: Vector3 = bends.sample(m+3.0).forward
+		var turn := before.cross(after).y
+		if absf(turn)>0.42 and m-last_sign>19:
+			var approach := bends.sample(maxf(10,m-9))
+			_route_post(approach,"左发卡弯 · 控速" if turn>0 else "右发卡弯 · 控速",GOLD)
+			last_sign = m
+	var creek := route.find(&"creek")
+	_route_post(creek.sample(17),"湿滑 · 13 km/h",Color("2e9ca4"))
+	_route_post(creek.sample(creek.length_m()-30),"前方合流",TEAL)
+	var summit := route.find(&"summit")
+	var start_sprint := summit.length_m()-Challenges.SPRINT_LENGTH
+	var sprint := summit.sample(start_sprint)
+	_route_post(sprint,"最后冲刺 · 交替踩踏",GOLD)
+	var stripe_basis := Basis.looking_at(sprint.forward,sprint.up)
+	for i in 2:
+		_piece(&"box",sprint.center+sprint.up*0.025+sprint.forward*i*0.36,Vector3(4.96,0.018,0.19),GOLD,stripe_basis)
+	for m in range(floori(start_sprint)+5,floori(summit.length_m()-6),7):
+		var f := summit.sample(m)
 		for side in [-1,1]:
-			box(Vector3(-22+side*2,-2.0,z),Vector3(0.42,5.0,0.48),WOOD)
-	for i in 32:
-		var peak := Vector3(60*sin(i*2.4),-2,-910+24*cos(i*1.4))
-		_piece(&"cone",peak,Vector3(20,46+17*cos(i),24),Color("567687"))
+			var origin: Vector3 = f.center + f.right*side*0.19 + f.up*0.026
+			var direction := Basis.looking_at(f.forward-f.right*side*0.52,f.up)
+			_piece(&"box",origin,Vector3(0.09,0.017,0.72),GOLD,direction)
+
+
+func _waterway(route: Route, terrain: Terrain) -> void:
+	var water := PlaneMesh.new()
+	water.size = Vector2(440,46)
+	var mat := ShaderMaterial.new()
+	mat.shader = Water
+	var river := MeshInstance3D.new()
+	river.mesh = water
+	river.material_override = mat
+	river.position = Vector3(0,Terrain.WATER_Y,Terrain.RIVER_Z)
+	river.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(river)
+	# Timber piers and cross braces follow both actual decks; leave the gap empty.
+	for id in [&"creek",Forest.SHORT]:
+		var seg := route.find(id)
+		for m in range(6,floori(seg.length_m()),6):
+			if seg.gap != Vector2.ZERO and m > seg.gap.x-4 and m < seg.gap.y+4:
+				continue
+			var f := seg.sample(m)
+			if absf(f.center.z-Terrain.RIVER_Z)>31:
+				continue
+			for side in [-1,1]:
+				var at: Vector3 = f.center+f.right*side*1.85
+				var bottom := terrain.height_at(at.x,at.z)
+				var depth := maxf(0.6,at.y-bottom)
+				_piece(&"box",at-Vector3.UP*depth/2,Vector3(0.44,depth,0.44),WOOD)
+			_piece(&"box",f.center-Vector3.UP*0.32,Vector3(5.0,0.42,0.42),WOOD,Basis.looking_at(f.forward,f.up))
+			var left: Vector3 = f.center-f.right*1.85-Vector3.UP*0.45
+			var right: Vector3 = f.center+f.right*1.85-Vector3.UP*3
+			rod(left,right,0.12,WOOD)
+	# A side waterfall is visible from the safe bridge, outside both bike paths.
+	var cliff := Vector3(-62,0,-667)
+	for i in 23:
+		var off := Vector3(_rng.randf_range(-8,8),_rng.randf_range(-3,4),_rng.randf_range(-4,2))
+		_piece(&"rock",cliff+off,Vector3(_rng.randf_range(2,5),_rng.randf_range(3.5,6),_rng.randf_range(2.5,4.0)),Color("536364").lerp(Color("87908b"),_rng.randf()))
+	var fall := MeshInstance3D.new()
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(4.6,11)
+	fall.mesh = sheet
+	var falling := ShaderMaterial.new()
+	falling.shader = Water
+	falling.set_shader_parameter("falling",true)
+	fall.material_override = falling
+	fall.position = Vector3(-62,1.1,-659.8)
+	fall.rotation.x = -0.12
+	fall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fall)
+	for i in 20:
+		var at := Vector3(-62+_rng.randf_range(-4,4),Terrain.WATER_Y+0.025,-660+_rng.randf_range(-1.2,2))
+		_piece(&"rock",at,Vector3(_rng.randf_range(0.3,1.5),0.025,_rng.randf_range(0.3,0.9)),Color("b8d8ce"))
+	for side in [-1,1]:
+		for i in 58:
+			var x := _rng.randf_range(-115,115)
+			var z: float = Terrain.RIVER_Z+side*_rng.randf_range(21,30)
+			if terrain.nearest(x,z).x < 7:
+				continue
+			var p := Vector3(x,terrain.height_at(x,z),z)
+			var size := _rng.randf_range(0.35,2.1)
+			_piece(&"rock",p,Vector3(size*1.5,size*0.9,size),Color("58676a").lerp(Color("9b9b83"),_rng.randf()))
+
+func _route_post(f: Dictionary,title: String,tint: Color) -> void:
+	var post := Node3D.new()
+	add_child(post)
+	post.position = f.center+f.right*4.0
+	post.basis = Basis.looking_at(f.forward.slide(Vector3.UP),Vector3.UP)
+	box(Vector3.UP*0.75,Vector3(0.14,1.6,0.14),WOOD,post)
+	box(Vector3.UP*1.55,Vector3(2.8,0.55,0.11),Color("364d42"),post)
+	box(Vector3.UP*1.87,Vector3(2.82,0.08,0.14),tint,post)
+	var label := Label3D.new()
+	label.text = title
+	label.font_size = 65
+	label.modulate = CREAM
+	label.outline_size = 5
+	label.position = Vector3(0,1.55,0.066)
+	post.add_child(label)
+
+func _camp_details(p: Vector3) -> void:
+	# Picnic table, crates, stacked firewood and a campsite stone ring.
+	var t := p+Vector3(0,-0.05,4.0)
+	box(t+Vector3.UP*0.73,Vector3(2.05,0.12,0.8),Color("92704d"))
+	for side in [-1,1]:
+		box(t+Vector3(side*0.72,0.34,0),Vector3(0.12,0.72,0.65),WOOD)
+		box(t+Vector3(0,0.42,side*0.68),Vector3(2.05,0.13,0.34),WOOD)
+		box(p+Vector3(side*1.65,0.3,-2.1),Vector3(0.68,0.72,0.68),Color("8b734e"))
+	var center := p+Vector3(0,0.05,7.5)
+	for i in 11:
+		var a := i*TAU/11
+		_piece(&"rock",center+Vector3(cos(a)*0.85,0.12,sin(a)*0.85),Vector3(0.31,0.24,0.28),Color("64675c"))
+	for i in 4:
+		rod(center+Vector3(-0.4,0.12,i*0.19-0.3),center+Vector3(0.4,0.22,i*0.19-0.3),0.1,WOOD)
 
 func _build_gate(p: Vector3) -> void:
 	_arch(p, "运 木 场", WOOD)
@@ -210,11 +273,31 @@ func _fork_signs(route: Route) -> void:
 			box(pos+Vector3(side*2.62,1.14,0),Vector3(0.25,0.25,0.25),GOLD)
 
 func _cabin(p: Vector3) -> void:
-	box(p+Vector3.UP*1.4,Vector3(5,3,3.6),Color("975235"))
+	box(p+Vector3.UP*1.4,Vector3(5,3,3.6),Color("70523b"))
+	for i in 11:
+		var y := 0.13+i*0.255
+		for side in [-1,1]:
+			box(p+Vector3(0,y,side*1.81),Vector3(5.05,0.227,0.07),Color("8c6949").lerp(Color("ac8256"),float(i%3)/3))
+			box(p+Vector3(side*2.51,y,0),Vector3(0.07,0.227,3.6),Color("927151"))
+	# Close both gables with stepped horizontal timber courses beneath the roof.
 	for side in [-1,1]:
-		box(p+Vector3(1.37*side,3.45,0),Vector3(3.18,0.2,4.1),Color("32434b")).rotation.z = -side*0.43
-		box(p+Vector3(side*1.52,1.55,1.83),Vector3(0.93,0.97,0.1),Color("ffd378"))
-	box(p+Vector3(0,1.05,1.83),Vector3(1.08,2.1,0.12),WOOD)
+		for i in 6:
+			var y := 2.96+i*0.18
+			var width := maxf(0.25, (4.0-y)*4.35)
+			box(p+Vector3(0,y,side*1.8),Vector3(width,0.20,0.12),Color("856343"))
+	for side in [-1,1]:
+		var roof := box(p+Vector3(1.37*side,3.45,0),Vector3(3.18,0.2,4.1),Color("364b47"))
+		roof.rotation.z = -side*0.43
+		for j in 7:
+			box(Vector3(0,0.12,(j-3)*0.57),Vector3(3.2,0.035,0.05),Color("222f31"),roof)
+		box(p+Vector3(side*1.52,1.55,1.87),Vector3(1.12,1.12,0.12),WOOD)
+		box(p+Vector3(side*1.52,1.55,1.95),Vector3(0.91,0.91,0.03),Color("a7b7a2"))
+		box(p+Vector3(side*1.52,1.55,1.98),Vector3(0.08,1.02,0.04),WOOD)
+		box(p+Vector3(side*1.52,1.55,1.98),Vector3(1.02,0.08,0.04),WOOD)
+	box(p+Vector3(0,1.05,1.87),Vector3(1.08,2.1,0.12),WOOD)
+	box(p+Vector3(0,0.14,2.12),Vector3(2.5,0.28,0.8),Color("847158"))
+	box(p+Vector3(1.15,3.85,-0.7),Vector3(0.58,1.7,0.57),Color("75736b"))
+	box(p+Vector3(1.15,4.73,-0.7),Vector3(0.77,0.14,0.75),Color("464743"))
 
 func _arch(p: Vector3, title: String, color: Color) -> void:
 	for side in [-1,1]:
@@ -253,7 +336,7 @@ func _flush_batches() -> void:
 	rock.height = 2
 	rock.radial_segments = 6
 	rock.rings = 3
-	var meshes := {&"box": BoxMesh.new(), &"cone": cone, &"rock": rock}
+	var meshes := {&"box": BoxMesh.new(), &"wet_board": BoxMesh.new(), &"cone": cone, &"rock": rock}
 	for kind in _batches:
 		for tint in _batches[kind]:
 			var batch := MultiMesh.new()
@@ -267,6 +350,9 @@ func _flush_batches() -> void:
 			node.multimesh = batch
 			var mat := StandardMaterial3D.new()
 			mat.albedo_color = tint
+			if kind == &"wet_board":
+				mat.roughness = 0.26
+				mat.metallic = 0.05
 			node.material_override = mat
 			add_child(node)
 	_batches.clear()

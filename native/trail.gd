@@ -45,10 +45,20 @@ func _ready() -> void:
 	rng.seed = 913
 	var adventure := route != null and route.route_id == Forest.ID
 	if adventure:
-		sun.light_energy = 1.05
-		env.ambient_light_energy = 0.57
-		env.fog_density = 0.009
-		env.fog_light_color = Color("98b9c5")
+		sun.rotation_degrees = Vector3(-46,-38,0)
+		sun.light_color = Color("ffe2b9")
+		sun.light_energy = 0.95
+		sun.directional_shadow_max_distance = 105
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		env.ambient_light_color = Color("b6cad3")
+		env.ambient_light_energy = 0.38
+		env.ambient_light_sky_contribution = 0.0
+		env.fog_density = 0.0026
+		env.fog_light_color = Color("90b3c1")
+		env.fog_sky_affect = 0.28
+		var sky_material := ShaderMaterial.new()
+		sky_material.shader = preload("res://levels/forest_bridge/forest_sky.gdshader")
+		env.sky.sky_material = sky_material
 	else:
 		box(Vector3(0,-5,-48), Vector3(190,0.2,225), Color("608e53"))
 	add_child(beacon)
@@ -186,6 +196,10 @@ func _build_route(rng: RandomNumberGenerator, adventure: bool) -> void:
 		road.segment = segment
 		add_child(road)
 		if adventure:
+			var surface := ShaderMaterial.new()
+			surface.shader = preload("res://levels/forest_bridge/forest_road.gdshader")
+			surface.set_shader_parameter("gravel",float(segment.surface == 1))
+			road.road_mesh.material_override = surface
 			continue
 		var tint := Color("f48532") if segment.surface == 1 else Color("30ccd8")
 		for step in range(1, floori(segment.length_m())):
