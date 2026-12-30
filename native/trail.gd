@@ -1,5 +1,8 @@
 extends "res://geometry.gd"
 
+const Scenery = preload("res://levels/forest_bridge/forest_scenery.gd")
+var land: Scenery
+
 const Course = preload("res://physics/park.gd")
 var layout: Course.Layout
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
@@ -196,7 +199,7 @@ func _build_route(rng: RandomNumberGenerator, adventure: bool) -> void:
 					box(end.center+Vector3(j*0.25-1.875,0.02,k*0.25),Vector3(0.25,0.02,0.25),
 						Color.WHITE if (j+k)%2 else Color.BLACK)
 	if adventure:
-		var land := preload("res://levels/forest_bridge/forest_scenery.gd").new()
+		land = Scenery.new()
 		add_child(land)
 		land.build(route)
 	else:

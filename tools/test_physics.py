@@ -36,9 +36,14 @@ def run(folder, name, fps=60):
         'branches': 'branch checks finished',
         'trail_ride': 'trail riding checks finished',
         'forest_bridge': 'forest bridge checks finished',
+        'forest_obstacles': 'forest obstacle checks finished',
     }
     if name in markers and markers[name] not in data:
         raise RuntimeError(f'{name} replay did not reach its final check')
+    if name == 'forest_obstacles':
+        for line in data.splitlines():
+            if line.startswith(('FOREST CONFIG ', 'GATE ', 'CROSS ', 'RETRY ')):
+                print(line)
     if name == 'guide_latency':
         rows = [json.loads(line[5:]) for line in data.splitlines() if line.startswith('HINT ')]
         assert len(rows) == 24 and all(r['ok'] and r['opposite'] == 0 for r in rows), rows
@@ -87,6 +92,6 @@ if __name__ == '__main__':
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
                      'course_modules', 'ride_config', 'rejoin', 'practice', 'practice_records',
-                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge'):
+                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles'):
             run(Path(work), test)
         compare(Path(work))

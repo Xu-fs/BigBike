@@ -8,6 +8,7 @@ var last := ""
 var started := 0
 const Pilot = preload("res://ride/riding_line.gd")
 var driving := false
+var gate_tick := -1
 var previous := {}
 var token := -1
 var events: Array[String] = []
@@ -103,6 +104,8 @@ func _process(_delta: float) -> void:
 				room.outgoing += 1
 				room._inputs.rpc_id(1,[PackedInt64Array([room.attempt-1,9999,room.host_time(),1000,0,0,0,0])])
 			"drive":
+				if room.server and room.run.trail and "--bb-jump" in OS.get_cmdline_user_args():
+					room.run.trail.preferred_exit = &"jump"
 				driving = true
 				events.clear()
 				landed = false
@@ -152,6 +155,10 @@ func _process(_delta: float) -> void:
 		timed_input()
 	elif driving:
 		ride()
+	if room.sample.get("trail",{}).get("segment") == &"gate" and room.sample.tick != gate_tick:
+		gate_tick = room.sample.tick
+		var land = get_parent().get_node("Trail").land
+		print("TIMBER ",room.attempt," ",gate_tick," ",room.sample.trail.timber," ",land.phase)
 	var state := JSON.stringify({
 		"drill":room.drill.mode, "passed":room.drill.passed,
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),

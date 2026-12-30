@@ -204,10 +204,13 @@ func repeat_practice() -> void:
 		return
 	var side := seats[0]
 	var level := assist
+	var preferred := run.trail.preferred_exit if run.trail else &""
 	var selection := drill.mode
 	_reset_room()
 	assist = level
 	drill.mode = selection
+	if run.trail:
+		run.trail.preferred_exit = preferred
 	practice = true
 	state = State.LOBBY
 	act("seat", side)
@@ -649,6 +652,8 @@ func _motion_payload() -> Dictionary:
 	var frame := sample.duplicate()
 	var t: Dictionary = frame.trail
 	frame.trail = [t.path,t.s,t.aim,t.marker,t.exit,t.total]
+	if t.has("timber"):
+		frame.trail.append(t.timber)
 	return frame
 
 func _event(kind: String) -> void:
@@ -689,6 +694,8 @@ func _motion(frame: Dictionary) -> void:
 				"s":t[1],"aim":t[2],"marker":t[3],"exit":t[4],"total":t[5],"spawn_m":spawn,
 				"forward":segment.sample(spawn).forward,"left":segment.length_m()-t[1],
 				"fork":segment.successors.size()>1,"last":segment.successors.is_empty()}
+			if route.route_id == CourseRun.Forest.ID:
+				frame.trail.timber = t[6]
 		_accept(frame)
 
 func _publish() -> void:

@@ -19,7 +19,7 @@ parser.add_argument('--finish', action='store_true', help='Ride the full park wi
 parser.add_argument('--recovery-only', action='store_true', help='Exercise a real 30 s seat expiry')
 parser.add_argument('--phase-only', action='store_true', help='Stop each lap after the two warm-up strokes')
 parser.add_argument('--phase-trace', type=Path, help='Append paired samples to a JSON Lines file')
-parser.add_argument('--route', choices=('ridge','cut','forest'), help='Ride a test fork or Forest Bridge with paired clients')
+parser.add_argument('--route', choices=('ridge','cut','forest','forest-jump'), help='Ride a test fork or Forest Bridge with paired clients')
 parser.add_argument('--cycles', type=int, default=10)
 parser.add_argument('--pair-dir', type=Path, help='Keep opt-in, filtered comparison logs for the two riders')
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
@@ -43,9 +43,11 @@ class Client:
             cmd.append('--headless')
         if args.project:
             cmd.extend(['--path', args.project.resolve()])
-        if args.route == 'forest':
+        if args.route in ('forest', 'forest-jump'):
             cmd.append('res://levels/forest_bridge/forest_bridge.tscn')
         cmd.extend(['--', '--bb-test'])
+        if args.route == 'forest-jump':
+            cmd.append('--bb-jump')
         if args.route in ('ridge', 'cut'):
             cmd.append('--bb-route=' + args.route)
         if args.pair_dir and name in ('one','two'):
@@ -374,9 +376,31 @@ def expiry(a, b):
     print('PASS seat expired after', round(elapsed, 3), 's, stale ticket rejected, fresh join')
 
 
+def gate_trace(player):
+    trace = {}
+    for row in (player.path / 'godot.log').read_text(encoding='utf-8', errors='replace').splitlines():
+        if row.startswith('TIMBER '):
+            attempt, tick, phase, shown = map(int, row.split()[1:])
+            assert phase == shown, (player.path.name, row)
+            trace[attempt, tick] = phase
+    return trace
+
+
+def check_gate_pair(a, b):
+    # Release builds buffer logs. Read complete records only after both clients exit.
+    host, guest = gate_trace(a), gate_trace(b)
+    common = host.keys() & guest.keys()
+    assert len(common) >= 120, (len(host), len(guest), len(common))
+    assert all(host[k] == guest[k] for k in common)
+    phases = [host[k] for k in common]
+    assert min(phases) < 300 and max(phases) >= 600
+    print('PASS gate signals on shared ticks', len(common))
+
+
 def mountain(a, b):
-    forest = args.route == 'forest'
-    path = (['camp', 'rise', 'bends', 'logs', 'gate', 'creek', 'summit'] if forest
+    forest = args.route in ('forest', 'forest-jump')
+    branch = 'jump' if args.route == 'forest-jump' else 'creek'
+    path = (['camp', 'rise', 'bends', 'logs', 'gate', branch, 'summit'] if forest
             else ['approach', args.route, 'runout'])
     a.send('host')
     a.wait(state=2)
@@ -412,6 +436,9 @@ def mountain(a, b):
     time.sleep(.2)
     for player in (a,b):
         player.wait(settled=1)
+    if forest and branch == 'jump':
+        for player in (a, b):
+            assert player.wait(done=True)['jumps'] > 0
     print('PASS native route',args.route,'reset, rejoin, checkpoints, single finish')
 
 
@@ -514,3 +541,5 @@ with tempfile.TemporaryDirectory() as root:
         results = [client.close() for client in clients]
         if not all(results):
             raise RuntimeError('Native clients logged errors or failed to exit')
+    if args.route in ('forest', 'forest-jump'):
+        check_gate_pair(clients[0], clients[1])

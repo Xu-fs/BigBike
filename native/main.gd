@@ -147,6 +147,9 @@ func _on_state() -> void:
 	_update_camera()
 
 func _process(delta: float) -> void:
+	# Gate and HUD consume the same accepted authority sample, including restores.
+	if forest_bridge and not room.sample.is_empty():
+		$Trail.land.set_phase(room.sample.trail.timber)
 	var frame := room.render_frame()
 	if not riding or frame.is_empty():
 		return

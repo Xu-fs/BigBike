@@ -9,6 +9,9 @@ signal flight_event(kind: String, tick: int, meters: float, air_ticks: int)
 const Trail = preload("res://ride/trail_progress.gd")
 var trail: Trail
 # Authority ticks exclude lobbies and pauses. Retrying a segment keeps its elapsed time.
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
+const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
+var timber_phase := 0
 var trail_ticks := 0
 var split_ticks: Array[int] = []
 var layout: Layout
@@ -45,6 +48,8 @@ func request_reset(player: int, tick: int) -> void:
 func advance(bike: Bike) -> String:
 	if trail:
 		trail_ticks += 1
+		if trail.route.route_id == Forest.ID:
+			timber_phase = Timber.advance(timber_phase, trail.current.segment_id, trail.s)
 	var m := -bike.position.z
 	for player in 2:
 		if votes[player] <= bike.frames:
@@ -57,11 +62,25 @@ func advance(bike: Bike) -> String:
 	var grounded: bool = bike.loads.min() > 0
 	if trail:
 		var contact := bike.position - bike.basis.y*(bike.cfg.center_height-bike.compression)
+		var before := trail.s
+		var segment := trail.current.segment_id
 		var cause := trail.advance(contact,-bike.basis.z,grounded)
 		if cause == "fall":
 			falls += 1
 		if not cause.is_empty():
 			return cause
+		if trail.route.route_id == Forest.ID:
+			if segment == &"gate" and Timber.blocked(timber_phase, before, trail.s):
+				return "timber"
+			# Wheel rays alone can pull a sunken bike back up through a deck.
+			if segment == Forest.SHORT and before < Forest.DECK and trail.s >= Forest.LIP:
+				var deck: Vector3 = trail.current.sample(Forest.DECK).center
+				var ray := bike.position - bike.basis.z * bike.cfg.wheelbase * 0.5
+				var tyre_y := ray.y - (bike.cfg.center_height - bike.compression)
+				# The straight jump lane runs along -Z, with a vertical leading edge.
+				if ray.z <= deck.z and tyre_y < deck.y - 0.10:
+					falls += 1
+					return "gap"
 		if trail.history.size() - 1 > checkpoint or (trail.done and not finished):
 			split_ticks.append(trail_ticks)
 		checkpoint = trail.history.size()-1
@@ -97,6 +116,8 @@ func advance(bike: Bike) -> String:
 func write_frame(frame: Dictionary, meters: float) -> void:
 	if trail:
 		frame.trail = trail.summary()
+		if trail.route.route_id == Forest.ID:
+			frame.trail.timber = timber_phase
 		frame.trail.merge(trail.guidance(frame.speed))
 		frame.meters = trail.completed_m+trail.s
 	else:

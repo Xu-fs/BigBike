@@ -1,6 +1,8 @@
 extends RefCounted
 
 ## Read-only line guidance for the practice partner and keyboard replays.
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
+const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
 const Layout = preload("res://levels/park_layout.gd")
 
 static func target(f: Dictionary, layout: Layout) -> Vector3:
@@ -29,7 +31,19 @@ static func command(f: Dictionary, side: int, layout: Layout, lead_stop := true)
 	var desired := steer(f, layout)
 	var lean: bool = desired-f.steer > 0.012 if side==0 else f.steer-desired > 0.012
 	if f.has("trail"):
-		return {"lean":int(lean),"brake":0,"pedal":1000 if f.leg == side and (f.active == side or f.speed < 4.2) else 0,"crouch":0}
+		var stop := false
+		var load_bike := false
+		var pace := 4.2
+		if f.trail.route == Forest.ID:
+			var s: float = f.trail.s
+			if f.trail.segment == &"gate":
+				stop = Timber.should_brake(f.trail.timber, s, f.speed)
+			if f.trail.segment == Forest.SHORT:
+				if s > 12 and s < Forest.LIP:
+					pace = 9.0
+				load_bike = s > Forest.LIP - 9 and s < Forest.LIP - 1.4
+		var push: bool = not stop and f.leg == side and (f.active == side or f.speed < pace)
+		return {"lean":int(lean),"brake":int(stop),"pedal":1000 if push else 0,"crouch":int(load_bike)}
 	var brake: bool = lead_stop and f.gate==layout.gate_count and m > layout.wet_start + 3 and m < layout.wet_end - 1 and not f.wet_stop
 	var speed := 4.2 if f.gate < layout.gate_count else (6.0 if m < layout.wet_start + 2 else 9.5)
 	var pedal: bool = not brake and f.leg==side and (f.active==side or f.speed<speed)

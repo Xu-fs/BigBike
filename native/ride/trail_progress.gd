@@ -8,6 +8,7 @@ var s := 0.0
 var completed_m := 0.0
 var done := false
 var _previous := Vector3.ZERO
+var preferred_exit: StringName
 var _next: Route.Segment
 var _next_s := 0.0
 
@@ -37,7 +38,7 @@ func guidance(speed: float) -> Dictionary:
 	var left := end-s
 	var next := current
 	if not current.successors.is_empty():
-		next = route.find(current.successors[0])
+		next = route.find(preferred_exit if preferred_exit in current.successors else current.successors[0])
 		if _next and _next_s > 2.0:
 			next = _next
 		if left < 0.1:

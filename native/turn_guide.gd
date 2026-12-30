@@ -39,6 +39,8 @@ static func target(f: Dictionary, course: Layout) -> float:
 	return Line.steer(f, course)
 
 static func coast(f: Dictionary, course: Layout) -> bool:
+	if f.has("trail") and f.trail.segment == &"jump":
+		return false
 	return f.gate < course.gate_count and f.active == -1 and f.pending == -1 and f.speed >= COAST_SPEED
 
 static func instruction(error: float, previous: int) -> int:
@@ -79,6 +81,8 @@ func update_hint(f: Dictionary, course: Layout, leg: int, pad: bool, ai: bool,
 	next_gate.text = "门 %02d    ·    %.1f m    ·    白点为转把" % [f.gate+1, distance]
 	if f.has("trail"):
 		caption.text = preload("res://levels/route_guide.gd").trail_hint(f)
+		if pad:
+			caption.text = caption.text.replace(" W"," A")
 		next_gate.text = "距标记 %.1f m    ·    白点为转把" % distance
 	var left := direction == 1
 	var mine := direction == (1 if leg == 0 else -1)

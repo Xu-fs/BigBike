@@ -6,7 +6,11 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ## 林间桥
 
-主页可在松岭和林间桥之间切换，或从仓库根目录运行 `godot --path native res://levels/forest_bridge/forest_bridge.tscn`。林间桥继承主场景，在创建道路和房间前注入独立路线。修改[控制点与路面](levels/forest_bridge/forest_route.gd)时，检查[地形与地标](levels/forest_bridge/forest_scenery.gd)、分段复位及[回放测试](tests/forest_bridge.gd)。地形目前假设路段沿负 Z 推进，调整溪谷或运木场时需要同步对应装饰坐标。当前版本只开放全程骑行。
+主页可在松岭和林间桥之间切换，或从仓库根目录运行 `godot --path native res://levels/forest_bridge/forest_bridge.tscn`。林间桥继承主场景，在创建道路和房间前注入独立路线。修改[控制点与路面](levels/forest_bridge/forest_route.gd)时，检查[地形与地标](levels/forest_bridge/forest_scenery.gd)、分段复位及[回放测试](tests/forest_bridge.gd)。地形目前假设路段沿负 Z 推进，调整溪谷或运木场时需要同步对应装饰坐标。当前只开放全程骑行，离线可在准备页点「AI 领骑」换推荐路线，实际分支由车轮通过 CP05 的位置决定。
+
+- 运木场的[木闸](levels/forest_bridge/timber_gate.gd)按房主物理帧推进。绿灯通行，黄灯准备停车，红灯按住 S 共同制动，看到绿灯再起步。碰闸回 CP04。
+- 溪谷左转走缓坡木桥，直行挑战断桥。直行时两人提前交替踩踏，目标 27 km/h，接近起跳坡时按住 W，在坡唇前松开。落水回本分支的 CP05。按 R 可以复位，双人需要共同确认。两条路在 CP06 合流。
+- 协议 6 在林间桥快照中带上房主闸门相位。协议 5 需同步更新。复测可用 `python3 tools/test_lan.py --app "$GODOT" --project native --route forest`，将最后一项改为 `forest-jump` 走捷径。见[机关验收](../docs/qa/V0.5-02.md)。
 
 ## 山路测试入口
 
@@ -75,7 +79,7 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 | 过门、跌落、重试、结算 | [CourseRun](ride/course_run.gd) | 每个房间独立保存进度。房主逐帧判定，返回复位原因，用信号报告腾空和落地。 |
 | 双人操作 | [RideControls](ride/ride_controls.gd) | 将玩家座位映射到左右腿，处理踏力、转向、刹车和下压，断开时卸力。 |
 | 路线提示与进度条 | [RouteGuide](levels/route_guide.gd) | 读取关卡参数和快照，计算当前提示和进度。 |
-| 房间与同步 | [Session](session.gd) | 管理建房、选腿、校时、输入队列、车辆生命周期和协议 5 的 RPC。客机显示房主快照。 |
+| 房间与同步 | [Session](session.gd) | 管理建房、选腿、校时、输入队列、车辆生命周期和协议 6 的 RPC。客机显示房主快照。 |
 | 进度摘要 | [ProgressStore](ride/progress_store.gd) | 从已接受快照中选取六个字段写入 JSON。 |
 
 同类八字训练场可以只换资源。增加分岔或自由曲线路线时，需扩展路线几何、过门规则和导航显示。测试驾驶器也需能沿新路线行驶。避免把关卡坐标放进 RPC、车辆动力计算或界面控件。
@@ -86,7 +90,7 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ## 连接恢复
 
-协议 5 要求两端使用同一构建。入房和回座时会核对赛道几何、检查点、物理参数和规则版本。遇到配置不一致时，先核对两端的构建和所选 Layout，再重开房间。赛道显示名、文件位置、镜头和画质可以不同。低速辅助由房主选择，切换后两人需重新准备。
+协议 6 要求两端使用同一构建。入房和回座时会核对赛道几何、检查点、物理参数和规则版本。遇到配置不一致时，先核对两端的构建和所选 Layout，再重开房间。赛道显示名、文件位置、镜头和画质可以不同。低速辅助由房主选择，切换后两人需重新准备。
 
 骑行面板显示本地踩踏、房主收包状态、有效次数与 RTT。短暂失联先卸力，持续失联会暂停。如已回到菜单，保持同一客户端，在 30 秒内重连同一房间。房主大厅显示保留倒计时。恢复原腿后双方重新准备，倒数期间再次断线会取消这次准备。座位过期后需重新加入并选腿。短断后如果仍按着扳机，先完全松开再踩。退出时在 Godot 用户目录写入 progress.json 进度摘要，不含重连凭据。公网匹配尚未开放。
 
@@ -113,14 +117,14 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.4.2-05 Release windows
+./tools/build.ps1 0.5.0-02 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.4.2-05 Release both
+tools/build.sh 0.5.0-02 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。

@@ -28,6 +28,7 @@ const Navigation = preload("res://menu_navigation.gd")
 var pad := false
 var leave_button: Button
 var leave_until := 0
+const CourseGate = preload("res://levels/forest_bridge/timber_gate.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Guide = preload("res://levels/route_guide.gd")
 const CourseMap = preload("res://course_map.gd")
@@ -190,8 +191,9 @@ func _practice_menu(side: int) -> void:
 		_label("已暂停    ·    " + Drill.TITLES[n], 210, 23)
 		_label("保留当前位置与选腿，继续后倒数三秒", 266, 16, GREY)
 	elif room.route and room.route.route_id == Forest.ID:
-		_label("林间桥    ·    全程练习",210,23)
-		_label("林场出发，穿过木闸和溪谷，骑到山顶",266,16,GREY)
+		var fast := room.run.trail.preferred_exit == Forest.SHORT
+		_button("AI 领骑    ·    " + ("断桥捷径" if fast else "缓坡绕行"),203,_cycle_forest)
+		_label("点击切换领骑路线，实际走向由压弯决定",266,16,GREY)
 	elif room.route:
 		_label("山路全程练习",210,23)
 		_label("按领骑提示通过分岔和合流",266,16,GREY)
@@ -239,6 +241,11 @@ func refresh() -> void:
 				item.grab_focus()
 				break
 
+func _cycle_forest() -> void:
+	var trail := room.run.trail
+	trail.preferred_exit = &"creek" if trail.preferred_exit == Forest.SHORT else Forest.SHORT
+	refresh()
+
 func _switch_map() -> void:
 	if room.state != Room.State.HOME:
 		return
@@ -262,7 +269,7 @@ func _rebuild() -> void:
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label(("单人练习" if room.practice else "双人协作") + "    /    " + room.layout.title, 158, 19, GREY)
-	_label("V0.4.2   •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V0.5.0   •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("方向键选择    A 确认    B 返回" if pad else "方向键选择    Enter 确认    Esc 返回", 682, 14, GREY)
 	if home:
 		_button("单人练习    ·    AI 队友", 210, room.start_practice)
@@ -401,7 +408,7 @@ func _process(_delta: float) -> void:
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := _ride_hint(Guide.section(room.layout, f.gate, m, f.wet_stop))
 	if f.has("trail"):
-		section = Guide.trail_hint(f)
+		section = _ride_hint(Guide.trail_hint(f))
 	stats.text = "%4.1f km/h     %3d rpm     %s    %s" % [f.speed*3.6,f.rpm,surface,"滑移" if f.sliding else ""]
 	route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
 	meter.size.x = 557 * (clampf(m/f.trail.total,0,1) if f.has("trail") else Guide.progress(room.layout, f.gate, m))
@@ -436,6 +443,8 @@ func _process(_delta: float) -> void:
 		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
 		if f.has("trail"):
 			feedback.text = "已完成山路    ·    CP %02d    ·    跌落 %d 次" % [f.cp,f.falls]
+			if f.trail.route == Forest.ID:
+				cue.text += "    ·    " + ("断桥捷径" if Forest.SHORT in f.trail.path else "缓坡绕行")
 			if room.practice and f.trail.route == Forest.ID:
 				var times := PackedStringArray()
 				var last := 0
@@ -463,10 +472,19 @@ func _process(_delta: float) -> void:
 		tip = "制动中  ·  %d / 2" % f.braking
 	elif f.crouching:
 		tip = "压车中  ·  %d / 2" % f.crouching
+	if f.has("trail") and f.trail.route == Forest.ID and f.trail.segment == &"gate":
+		var distance: float = CourseGate.AT - f.trail.s
+		if distance < -1.1:
+			tip = "左转走缓坡    /    直行挑战断桥"
+		elif distance > 1.1 and distance < maxf(15.0, f.speed * f.speed / 4.0 + 5):
+			if f.trail.timber >= CourseGate.LOWER:
+				tip = "按住 S 合力刹停 · %.1f 秒后通行" % ((CourseGate.PERIOD - f.trail.timber) / 60.0)
+			elif f.trail.timber >= CourseGate.WARN:
+				tip = "木闸即将关闭 · 准备制动"
 	if f.votes > 0:
 		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
 	if f.tick < (35 if room.practice and f.reason in ["resume", "reset"] else 120) and f.reason != "start":
-		tip = {"resume":"连接恢复","reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
+		tip = {"timber":"撞上木闸 · 红灯时合力制动","gap":"未越过断桥 · 提前加速再试","resume":"连接恢复","reset":"双方已确认复位","miss":"漏过标记门，请沿箭头绕圈","fall":"摔车 · 已回到检查点"}[f.reason]
 		if f.has("trail") and f.reason == "miss":
 			tip = "偏离路线 · 已回到检查点"
 		if room.practice and f.reason in ["resume", "reset"]:

@@ -10,7 +10,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	var data := Forest.build()
-	if not data.validate() or data.segments.size() != 7:
+	if not data.validate() or data.segments.size() != 8:
 		printerr("FAIL forest layout")
 		quit(1)
 		return
@@ -24,6 +24,7 @@ func run() -> void:
 		printerr("FAIL forest recovery")
 		failed = true
 	var metres := 0.0
+	var fork_m := 0.0
 	for seg in data.segments:
 		var grade := 0.0
 		var turn := 0.0
@@ -31,18 +32,27 @@ func run() -> void:
 			var f := seg.sample(i)
 			grade = maxf(grade, absf(f.grade))
 			turn = maxf(turn, f.forward.angle_to(seg.sample(i-1).forward))
-		print("FOREST ", seg.segment_id, " entry=", metres + (2 if metres == 0 else 4),
+		if seg.segment_id == &"creek":
+			fork_m = metres
+		var start_m := fork_m if seg.segment_id == Forest.SHORT else metres
+		print("FOREST ", seg.segment_id, " entry=", start_m + (2 if start_m == 0 else 4),
 			" length=", seg.length_m(), " grade=", grade, " radius=", 1.0/maxf(0.001,turn))
-		metres += seg.length_m()
-	if metres < 800 or metres > 1000:
+		if seg.segment_id != Forest.SHORT:
+			metres += seg.length_m()
+	var shortcut_m := metres - data.find(&"creek").length_m() + data.find(Forest.SHORT).length_m()
+	if not (800 < shortcut_m and shortcut_m < metres and metres < 1000):
 		printerr("FAIL forest distance")
 		failed = true
-	for seat in [1,2]:
-		await ride(seat)
+	var safe := await ride(1)
+	await ride(2)
+	var fast := await ride(1,true)
+	if fast >= safe:
+		printerr("FAIL shortcut slower ", fast, " >= ", safe)
+		failed = true
 	print("forest bridge checks finished")
 	quit(int(failed))
 
-func ride(seat: int) -> void:
+func ride(seat: int, fast := false) -> int:
 	var park := Node3D.new()
 	root.add_child(park)
 	var room := Room.new()
@@ -54,6 +64,8 @@ func ride(seat: int) -> void:
 	park.add_child(room)
 	room.records.path = ""
 	room.start_practice()
+	if fast:
+		room.run.trail.preferred_exit = Forest.SHORT
 	room.act("seat",seat)
 	room.act("ready",1)
 	for i in 3:
@@ -90,9 +102,14 @@ func ride(seat: int) -> void:
 			printerr("FAIL forest splits")
 			failed = true
 		last = tick
+	if (Forest.SHORT in r.trail.path) != fast or (fast and r.jumps < 1):
+		printerr("FAIL forest branch or jump")
+		failed = true
 	if not r.done or r.attempt != (1 if seat == 1 else 7) or r.cp != 6 or room.settlements != 1 \
 			or room.run.split_ticks.size() != 7 or room.run.split_ticks.back() != room.drill.ticks:
 		printerr("FAIL forest full ride")
 		failed = true
+	var elapsed := room.drill.ticks
 	park.free()
 	await physics_frame
+	return elapsed
