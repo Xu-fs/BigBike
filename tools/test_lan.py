@@ -16,6 +16,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
 parser.add_argument('--finish', action='store_true', help='Ride the full park with each host, including a fall and reset')
+parser.add_argument('--experience-only', action='store_true', help='Exercise finish records and cooperative replay with a QA-only terminal fixture')
 parser.add_argument('--recovery-only', action='store_true', help='Exercise a real 30 s seat expiry')
 parser.add_argument('--phase-only', action='store_true', help='Stop each lap after the two warm-up strokes')
 parser.add_argument('--phase-trace', type=Path, help='Append paired samples to a JSON Lines file')
@@ -90,7 +91,7 @@ class Client:
             output = args.pair_dir / (self.path.name + '.log')
             lines = [line for line in log.splitlines() if line.startswith('BB_PAIR ')]
             output.write_text('\n'.join(lines)+'\n', encoding='utf-8')
-        if 'ERROR:' in log or self.p.returncode:
+        if 'ERROR:' in log or 'above the MTU' in log or self.p.returncode:
             print(log[-2200:])
             return False
         return True
@@ -439,10 +440,60 @@ def mountain(a, b):
     if forest and branch == 'jump':
         for player in (a, b):
             assert player.wait(done=True)['jumps'] > 0
-    print('PASS native route',args.route,'reset, rejoin, checkpoints, single finish')
+    ends = [player.wait(done=True)['experience'] for player in (a,b)]
+    assert ends[0] == ends[1] and len(ends[0]) == len(path)+1, ends
+    assert ends[0][0] == ends[0][-1] and all(x < y for x,y in zip(ends[0][1:],ends[0][2:])), ends
+    print('PASS native route',args.route,'reset, rejoin, checkpoints, single finish, synchronized splits',ends[0])
+    rematch(a,b,4)
+
+
+def rematch(a,b,attempt):
+    a.send('rematch')
+    for player in (a,b):
+        player.wait(done=True, flags=[True,False])
+    a.send('rematch')
+    b.wait(done=True, flags=[False,False])
+    b.send('rematch')
+    a.wait(done=True, flags=[False,True])
+    a.send('rematch')
+    for player in (a,b):
+        player.wait(state=3, role=[1,2])
+    for player in (a,b):
+        state = player.wait(state=4, attempt=attempt, cp=0, done=False)
+        assert state['experience'][0] < 180, state
+    print('PASS two-party rematch, same seats, new timer')
+
+
+def experience_only(a,b):
+    a.send('host')
+    a.wait(state=2)
+    b.send('join 127.0.0.1')
+    b.wait(state=2)
+    for side, player in enumerate((a,b),1):
+        player.send(f'seat {side}')
+    for player in (a,b):
+        player.wait(role=[1,2])
+        player.send('ready')
+    for player in (a,b):
+        player.wait(state=4,attempt=1)
+    a.send('test_finish')
+    for player in (a,b):
+        state = player.wait(done=True,settled=1)
+        assert state['experience'] == [600,600], state
+    a.send('finish_again')
+    time.sleep(.2)
+    for player in (a,b):
+        player.wait(done=True,settled=1)
+        rows = json.loads((player.path/'course-results-v1.json').read_text(encoding='utf-8'))['records']
+        assert len(rows)==1 and list(rows.values())[0]['best']==600 and list(rows.values())[0]['wins']==1, rows
+    rematch(a,b,2)
+    print('PASS actual ENet finish, local records and replay with terminal fixture')
 
 
 def suite(a,b,c):
+    if args.experience_only:
+        experience_only(a,b)
+        return
     if args.route:
         mountain(a,b)
         return
@@ -541,5 +592,5 @@ with tempfile.TemporaryDirectory() as root:
         results = [client.close() for client in clients]
         if not all(results):
             raise RuntimeError('Native clients logged errors or failed to exit')
-    if args.route in ('forest', 'forest-jump'):
+    if not args.experience_only and args.route in ('forest', 'forest-jump'):
         check_gate_pair(clients[0], clients[1])
