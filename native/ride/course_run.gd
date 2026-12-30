@@ -8,6 +8,9 @@ signal flight_event(kind: String, tick: int, meters: float, air_ticks: int)
 
 const Trail = preload("res://ride/trail_progress.gd")
 var trail: Trail
+# Authority ticks exclude lobbies and pauses. Retrying a segment keeps its elapsed time.
+var trail_ticks := 0
+var split_ticks: Array[int] = []
 var layout: Layout
 var checkpoint := 0
 var gate := 0
@@ -40,6 +43,8 @@ func request_reset(player: int, tick: int) -> void:
 
 ## Returns a respawn cause, never changes or frees the bike during a physics step.
 func advance(bike: Bike) -> String:
+	if trail:
+		trail_ticks += 1
 	var m := -bike.position.z
 	for player in 2:
 		if votes[player] <= bike.frames:
@@ -57,6 +62,8 @@ func advance(bike: Bike) -> String:
 			falls += 1
 		if not cause.is_empty():
 			return cause
+		if trail.history.size() - 1 > checkpoint or (trail.done and not finished):
+			split_ticks.append(trail_ticks)
 		checkpoint = trail.history.size()-1
 		gate = checkpoint + int(trail.done)
 		finished = trail.done

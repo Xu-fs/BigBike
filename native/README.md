@@ -4,6 +4,10 @@
 
 V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
 
+## 林间桥
+
+主页可在松岭和林间桥之间切换，或从仓库根目录运行 `godot --path native res://levels/forest_bridge/forest_bridge.tscn`。林间桥继承主场景，在创建道路和房间前注入独立路线。修改[控制点与路面](levels/forest_bridge/forest_route.gd)时，检查[地形与地标](levels/forest_bridge/forest_scenery.gd)、分段复位及[回放测试](tests/forest_bridge.gd)。地形目前假设路段沿负 Z 推进，调整溪谷或运木场时需要同步对应装饰坐标。当前版本只开放全程骑行。
+
 ## 山路测试入口
 
 从仓库根目录执行 `godot --path native -- --bb-route=ridge` 体验山脊主线，改为 `--bb-route=cut` 体验碎石捷径。导出包在可执行文件后加相同的 `-- --bb-route=ridge` 参数。两端使用同一参数。可选局域网或离线全程练习，沿箭头通过分岔与合流。普通启动继续使用松岭和四项专项。

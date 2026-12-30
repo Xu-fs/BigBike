@@ -1,5 +1,6 @@
 extends RefCounted
 ## Presentation only. A guide never advances checkpoints or mutates the snapshot.
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Layout = preload("res://levels/park_layout.gd")
 
 static func progress(layout: Layout, gate: int, m: float) -> float:
@@ -21,6 +22,8 @@ static func section(layout: Layout, gate: int, m: float, wet_stop: bool) -> Stri
 	return "冲向终点"
 
 static func trail_hint(f: Dictionary) -> String:
+	if f.trail.route == Forest.ID:
+		return "林间桥 · 抵达营地" if f.done else Forest.HINTS.get(f.trail.segment, Forest.TITLE)
 	if f.done:
 		return "山路测试完成"
 	if f.trail.fork:

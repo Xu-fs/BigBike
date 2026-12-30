@@ -19,7 +19,7 @@ parser.add_argument('--finish', action='store_true', help='Ride the full park wi
 parser.add_argument('--recovery-only', action='store_true', help='Exercise a real 30 s seat expiry')
 parser.add_argument('--phase-only', action='store_true', help='Stop each lap after the two warm-up strokes')
 parser.add_argument('--phase-trace', type=Path, help='Append paired samples to a JSON Lines file')
-parser.add_argument('--route', choices=('ridge','cut'), help='Ride a test fork with real paired clients')
+parser.add_argument('--route', choices=('ridge','cut','forest'), help='Ride a test fork or Forest Bridge with paired clients')
 parser.add_argument('--cycles', type=int, default=10)
 parser.add_argument('--pair-dir', type=Path, help='Keep opt-in, filtered comparison logs for the two riders')
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
@@ -43,8 +43,10 @@ class Client:
             cmd.append('--headless')
         if args.project:
             cmd.extend(['--path', args.project.resolve()])
+        if args.route == 'forest':
+            cmd.append('res://levels/forest_bridge/forest_bridge.tscn')
         cmd.extend(['--', '--bb-test'])
-        if args.route:
+        if args.route in ('ridge', 'cut'):
             cmd.append('--bb-route=' + args.route)
         if args.pair_dir and name in ('one','two'):
             cmd.append('--bb-observe')
@@ -373,6 +375,9 @@ def expiry(a, b):
 
 
 def mountain(a, b):
+    forest = args.route == 'forest'
+    path = (['camp', 'rise', 'bends', 'logs', 'gate', 'creek', 'summit'] if forest
+            else ['approach', args.route, 'runout'])
     a.send('host')
     a.wait(state=2)
     b.send('join 127.0.0.1')
@@ -386,28 +391,28 @@ def mountain(a, b):
         player.wait(state=4, attempt=1)
         player.send('drive')
     for player in (a,b):
-        player.wait(timeout=25, cp=1, branch=['approach',args.route])
+        player.wait(timeout=25, cp=1, branch=path[:2])
         player.send('reset')
     for player in (a,b):
-        player.wait(attempt=2, cp=1, branch=['approach',args.route])
+        player.wait(attempt=2, cp=1, branch=path[:2])
     b.send('drop')
     b.wait(state=0)
     a.wait(paused=True,guest=0)
     b.send('retry')
-    b.wait(paused=True,cp=1,branch=['approach',args.route])
+    b.wait(paused=True,cp=1,branch=path[:2])
     for player in (a,b):
         player.send('ready')
     for player in (a,b):
         player.wait(state=4,attempt=3,cp=1)
         player.send('drive')
     for player in (a,b):
-        player.wait(timeout=35, done=True, settled=1, cp=2, attempt=3,
-                    branch=['approach',args.route,'runout'])
+        player.wait(timeout=300 if forest else 35, done=True, settled=1, cp=len(path)-1,
+                    attempt=3, branch=path)
     a.send('finish_again')
     time.sleep(.2)
     for player in (a,b):
         player.wait(settled=1)
-    print('PASS native route',args.route,'reset, rejoin, merge, single finish')
+    print('PASS native route',args.route,'reset, rejoin, checkpoints, single finish')
 
 
 def suite(a,b,c):

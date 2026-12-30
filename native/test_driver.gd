@@ -43,7 +43,7 @@ func ride() -> void:
 	var side: int = room.seats[room.local_index()]-1
 	var cmd := Pilot.command(f, side, room.layout)
 	# Deliberately ride off the right edge once. Resume from the real checkpoint.
-	if f.cp == 3 and f.falls == 0:
+	if not f.has("trail") and f.cp == 3 and f.falls == 0:
 		cmd.lean = int(side == 1)
 	var keys := {"lean":KEY_A if side==0 else KEY_D,"brake":KEY_S,"pedal":KEY_SPACE,"crouch":KEY_W}
 	for action in cmd:

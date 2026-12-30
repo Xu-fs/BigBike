@@ -1,6 +1,8 @@
 extends Node3D
 
 @onready var camera: Camera3D = $Camera
+const Forest = preload("res://levels/forest_bridge/forest_route.gd")
+@export var forest_bridge := false
 const Room = preload("res://session.gd")
 const Layout = preload("res://levels/park_layout.gd")
 @export var layout: Layout
@@ -19,8 +21,15 @@ func _enter_tree() -> void:
 	if layout == null or not layout.validate():
 		push_error("Invalid BigBike course layout, using Pine Ridge")
 		layout = load(Room.Park.DEFAULT_PATH)
+	if forest_bridge:
+		var adventure := Forest.build()
+		assert(adventure.validate())
+		layout = layout.duplicate()
+		layout.title = Forest.TITLE
+		$Session.route = adventure
+		$Trail.route = adventure
 	for arg in OS.get_cmdline_user_args():
-		if arg in ["--bb-route=ridge","--bb-route=cut"]:
+		if not forest_bridge and arg in ["--bb-route=ridge","--bb-route=cut"]:
 			var shortcut: bool = arg == "--bb-route=cut"
 			var trial := preload("res://levels/fork_trial.gd").build(shortcut)
 			if trial.validate():
@@ -126,7 +135,7 @@ func _on_state() -> void:
 	chase.attempt = -1
 	yaw = 0.0 if riding else 1.03
 	distance = 5.65 if riding else 3.52
-	elevation = 0.29 if riding else 0.19
+	elevation = (0.215 if forest_bridge else 0.29) if riding else 0.19
 	if not riding:
 		$Trail.show_gate(-1)
 		seen_attempt = 0

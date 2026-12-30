@@ -35,6 +35,7 @@ def run(folder, name, fps=60):
         'trail_road': 'trail road checks finished',
         'branches': 'branch checks finished',
         'trail_ride': 'trail riding checks finished',
+        'forest_bridge': 'forest bridge checks finished',
     }
     if name in markers and markers[name] not in data:
         raise RuntimeError(f'{name} replay did not reach its final check')
@@ -86,6 +87,6 @@ if __name__ == '__main__':
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
                      'course_modules', 'ride_config', 'rejoin', 'practice', 'practice_records',
-                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride'):
+                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge'):
             run(Path(work), test)
         compare(Path(work))
