@@ -118,7 +118,17 @@ func _process(_delta: float) -> void:
 				room.join("127.0.0.1")
 				room.join("127.0.0.1")
 			"leave": room.leave()
-			"bad": room.protocol += 1
+			"bad": room.protocol -= 1
+			"config":
+				match cmd[1]:
+					"road":
+						room.layout = room.layout.duplicate()
+						room.layout.finish += 1
+					"power": room.tuning.foot_force += 1
+					"restore":
+						room.layout = load(room.Park.DEFAULT_PATH).duplicate()
+						room.tuning = room.Config.Tuning.new()
+			"assist": room.act("assist", int(cmd[1]))
 			"key":
 				var key := InputEventKey.new()
 				key.keycode = KEY_SPACE
@@ -147,6 +157,7 @@ func _process(_delta: float) -> void:
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
 		"paused":room.paused, "local":room.local_down, "settled":room.settlements,
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),
+		"branch":room.sample.get("trail",{}).get("path",[]),
 		"cp":room.sample.get("cp",0), "falls":room.sample.get("falls",0),
 		"jumps":room.sample.get("jumps",0), "events":events, "landed":landed,
 		"votes":room.sample.get("votes",0), "wet":room.sample.get("wet_stop",false),
@@ -159,8 +170,13 @@ func _process(_delta: float) -> void:
 		"active": room.sample.active if room.sample else -1,
 		"authority": is_instance_valid(room.bike),
 		"phase":snappedf(get_parent().get_node("Rider").phase, 0.01),
+		"raw":get_parent().get_node("Rider").phase,
+		"source":room.sample.get("angle",0.0), "rpm":room.sample.get("rpm",0.0),
+		"tick":room.sample.get("tick",-1), "host_ms":room.host_time(),
+		"cursor":room.playback.cursor, "delay_ms":room.clock.delay(),
+		"buffer_ms":0 if room.server else room.Playback.BUFFER_MS,
 		"seq": sequence, "state": room.state, "guest": room.guest, "role": room.seats,
-		"flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
+		"assist":room.assist, "flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
 		"side": room.last_side, "seconds":room.countdown, "notice":room.notice,
 		"angle":snappedf(get_parent().yaw, 0.001)
 	})

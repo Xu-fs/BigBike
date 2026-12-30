@@ -49,6 +49,12 @@ static func instruction(error: float, previous: int) -> int:
 		return -1
 	return 0
 
+static func steering_cue(goal: float, steer: float, previous: int) -> int:
+	# Releasing both keys already centres the bars. Do not ask the other
+	# rider to countersteer when we've only overshot the same bend.
+	var cue := instruction(goal - steer, previous)
+	return 0 if cue * goal <= 0 else cue
+
 static func approach(f: Dictionary, course: Layout, turn_drill: bool) -> String:
 	if f.gate == 0 and f.meters < course.crossing - 2:
 		return "前方左弯    %.1f m" % (course.crossing - f.meters)
@@ -66,10 +72,14 @@ func update_hint(f: Dictionary, course: Layout, leg: int, pad: bool, ai: bool,
 		last_gate = f.gate
 	desired = target(f, course)
 	actual = f.steer
-	direction = instruction(desired-actual, direction)
-	var distance: float = f.position.slide(Vector3.UP).distance_to(course.gate(f.gate))
+	direction = steering_cue(desired, actual, direction)
+	var marker: Vector3 = f.trail.marker if f.has("trail") else course.gate(f.gate)
+	var distance: float = f.position.distance_to(marker)
 	caption.text = approach(f, course, turn_drill)
 	next_gate.text = "门 %02d    ·    %.1f m    ·    白点为转把" % [f.gate+1, distance]
+	if f.has("trail"):
+		caption.text = preload("res://levels/route_guide.gd").trail_hint(f)
+		next_gate.text = "距标记 %.1f m    ·    白点为转把" % distance
 	var left := direction == 1
 	var mine := direction == (1 if leg == 0 else -1)
 	color = Map.CYAN if left else Map.GOLD
@@ -82,7 +92,10 @@ func update_hint(f: Dictionary, course: Layout, leg: int, pad: bool, ai: bool,
 		direction = 1 if leg == 0 else -1
 		color = Map.CYAN if leg == 0 else Map.GOLD
 	elif direction == 0:
-		prompt.text = "转角合适，松开键" if absf(desired) > 0.04 else "回正，沿线骑行"
+		if absf(actual) > absf(desired) + 0.047:
+			prompt.text = "松开，让车把回正"
+		else:
+			prompt.text = "转角合适，松开键" if absf(desired) > 0.04 else "回正，沿线骑行"
 		color = WHITE
 	elif mine:
 		prompt.text = "轻点 %s 向%s" % [key, "左" if left else "右"]

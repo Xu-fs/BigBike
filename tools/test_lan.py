@@ -10,13 +10,22 @@ import subprocess
 import tempfile
 import time
 
+from phase_probe import check_phase
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
 parser.add_argument('--finish', action='store_true', help='Ride the full park with each host, including a fall and reset')
+parser.add_argument('--recovery-only', action='store_true', help='Exercise a real 30 s seat expiry')
+parser.add_argument('--phase-only', action='store_true', help='Stop each lap after the two warm-up strokes')
+parser.add_argument('--phase-trace', type=Path, help='Append paired samples to a JSON Lines file')
+parser.add_argument('--route', choices=('ridge','cut'), help='Ride a test fork with real paired clients')
 parser.add_argument('--cycles', type=int, default=10)
+parser.add_argument('--pair-dir', type=Path, help='Keep opt-in, filtered comparison logs for the two riders')
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
 args = parser.parse_args()
+if args.pair_dir:
+    args.pair_dir.mkdir(exist_ok=True,parents=True)
 if args.capture_dir:
     args.capture_dir.mkdir(exist_ok=True,parents=True)
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -35,6 +44,10 @@ class Client:
         if args.project:
             cmd.extend(['--path', args.project.resolve()])
         cmd.extend(['--', '--bb-test'])
+        if args.route:
+            cmd.append('--bb-route=' + args.route)
+        if args.pair_dir and name in ('one','two'):
+            cmd.append('--bb-observe')
         self.p = subprocess.Popen(cmd, cwd=self.path, env=dict(os.environ, BB_QA_DIR=str(self.path),
                                   BB_QA_PORT=str(port)), stdout=subprocess.DEVNULL)
         self.wait(timeout=30,state=0)
@@ -69,6 +82,10 @@ class Client:
                 self.p.kill()
                 self.p.wait()
         log = (self.path/'godot.log').read_text(encoding='utf-8',errors='replace')
+        if args.pair_dir and self.path.name in ('one','two'):
+            output = args.pair_dir / (self.path.name + '.log')
+            lines = [line for line in log.splitlines() if line.startswith('BB_PAIR ')]
+            output.write_text('\n'.join(lines)+'\n', encoding='utf-8')
         if 'ERROR:' in log or self.p.returncode:
             print(log[-2200:])
             return False
@@ -118,9 +135,12 @@ def lap(a, b, side):
         player.send('blur' if side == 1 else 'key 0')
         for c in [a,b]:
             c.wait(down=[False,False])
-    time.sleep(.85)
-    phase_a,phase_b = a.wait()['phase'],b.wait()['phase']
-    assert abs(phase_a-phase_b) < .02 and phase_a > 1.0, (phase_a,phase_b)
+    check_phase(a, b, side, args.phase_trace)
+    if args.phase_only:
+        a.send('leave')
+        a.wait(state=0)
+        b.wait(state=0)
+        return
     for c in [a,b]:
         r = c.wait(valid=[1,1])
         assert r['meters'] > .5, r
@@ -206,13 +226,39 @@ def lap(a, b, side):
         b.send('drop')
         b.wait(state=0)
         old = a.wait(guest=0,state=2,paused=True)
+        outsider = Client(a.path.parent, 'outsider')
+        try:
+            outsider.send('join 127.0.0.1')
+            assert '满' in outsider.wait(state=0)['notice']
+        finally:
+            assert outsider.close()
+        b.send('config road')
+        b.send('retry')
+        assert '配置不一致' in b.wait(state=0)['notice']
+        a.wait(guest=0, state=2, paused=True, role=[2,1])
+        b.send('config restore')
         b.send('retry')
         new = b.wait(state=2,paused=True,role=[2,1],attempt=2)
         assert old['valid']==new['valid'] and old['cp']==new['cp'] and old['meters']==new['meters']
-        for c in [a,b]:
+        b.send('seat 2')
+        b.send('reset')
+        b.wait(role=[2,1], votes=0, paused=True)
+        for c in (a, b):
+            c.send('ready')
+        b.wait(state=3, attempt=2, valid=old['valid'], cp=old['cp'])
+        b.send('drop')
+        b.wait(state=0)
+        a.wait(guest=0, state=2, paused=True, seconds=0, flags=[False, False])
+        b.send('retry')
+        b.wait(state=2, attempt=2, valid=old['valid'], cp=old['cp'])
+        for c in (a, b):
             c.send('ready')
         for c in [a,b]:
             c.wait(state=4,attempt=3,role=[2,1],down=[False,False],local=False)
+        b.send('stale')
+        time.sleep(.15)
+        for c in (a, b):
+            c.wait(state=4, attempt=3, count=0, down=[False,False], votes=0)
         a.send('leave')
         a.wait(state=0)
         b.wait(state=0)
@@ -299,13 +345,113 @@ def practice(player):
     print('PASS practice, swap, AI relay, brakes, vote, pause, resume, separate progress')
 
 
+def expiry(a, b):
+    a.send('host')
+    a.wait(state=2)
+    b.send('join 127.0.0.1')
+    b.wait(state=2)
+    for side, player in enumerate((a, b), 1):
+        player.send(f'seat {side}')
+    for player in (a, b):
+        player.wait(role=[1, 2])
+        player.send('ready')
+    b.wait(state=4, attempt=1)
+    b.send('drop')
+    b.wait(state=0)
+    a.wait(state=2, paused=True, guest=0)
+    start = time.monotonic()
+    a.wait(timeout=35, state=2, guest=0, paused=False, role=[0, 0], authority=False)
+    elapsed = time.monotonic()-start
+    assert 29 <= elapsed <= 32, elapsed
+    b.send('retry')
+    assert '失效' in b.wait(state=0)['notice']
+    b.send('join 127.0.0.1')
+    b.wait(state=2, role=[0,0], attempt=0)
+    a.send('leave')
+    b.wait(state=0)
+    print('PASS seat expired after', round(elapsed, 3), 's, stale ticket rejected, fresh join')
+
+
+def mountain(a, b):
+    a.send('host')
+    a.wait(state=2)
+    b.send('join 127.0.0.1')
+    b.wait(state=2)
+    for side, player in enumerate((a,b), 1):
+        player.send(f'seat {side}')
+    for player in (a,b):
+        player.wait(role=[1,2])
+        player.send('ready')
+    for player in (a,b):
+        player.wait(state=4, attempt=1)
+        player.send('drive')
+    for player in (a,b):
+        player.wait(timeout=25, cp=1, branch=['approach',args.route])
+        player.send('reset')
+    for player in (a,b):
+        player.wait(attempt=2, cp=1, branch=['approach',args.route])
+    b.send('drop')
+    b.wait(state=0)
+    a.wait(paused=True,guest=0)
+    b.send('retry')
+    b.wait(paused=True,cp=1,branch=['approach',args.route])
+    for player in (a,b):
+        player.send('ready')
+    for player in (a,b):
+        player.wait(state=4,attempt=3,cp=1)
+        player.send('drive')
+    for player in (a,b):
+        player.wait(timeout=35, done=True, settled=1, cp=2, attempt=3,
+                    branch=['approach',args.route,'runout'])
+    a.send('finish_again')
+    time.sleep(.2)
+    for player in (a,b):
+        player.wait(settled=1)
+    print('PASS native route',args.route,'reset, rejoin, merge, single finish')
+
+
 def suite(a,b,c):
+    if args.route:
+        mountain(a,b)
+        return
+    if args.recovery_only:
+        expiry(a,b)
+        return
+    if args.phase_only:
+        for host, guest in ((a, b), (b, a)):
+            for side in (1, 2):
+                lap(host, guest, side)
+        return
     practice(a)
     a.send('host')
     a.wait(state=2)
     c.send('bad')
     c.send('join 127.0.0.1')
     assert '版本' in c.wait(state=0)['notice']
+    for config in ('road', 'power'):
+        b.send('config ' + config)
+        b.send('join 127.0.0.1')
+        assert '配置不一致' in b.wait(state=0)['notice']
+        a.wait(guest=0, authority=False)
+        b.send('config restore')
+        b.wait()
+    b.send('join 127.0.0.1')
+    b.wait(state=2)
+    b.send('seat 2')
+    a.wait(role=[0, 2])
+    a.send('assist 1')
+    b.wait(assist=1)
+    b.send('ready')
+    a.wait(flags=[False, True])
+    a.send('assist 2')
+    b.wait(assist=2, flags=[False, False])
+    b.send('config power')
+    b.send('ready')
+    assert '配置不一致' in b.wait(state=0)['notice']
+    a.wait(guest=0, authority=False)
+    b.send('config restore')
+    b.wait()
+    print('PASS config: reject course, force, changed lobby, reset ready on assist')
     times,nodes = [],[]
     for i in range(args.cycles):
         b.send('join 127.0.0.1')

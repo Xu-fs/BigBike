@@ -2,6 +2,9 @@ extends "res://geometry.gd"
 
 const Course = preload("res://physics/park.gd")
 var layout: Course.Layout
+const Road = preload("res://levels/trail_road.gd")
+const Route = preload("res://levels/trail_route.gd")
+var route: Route
 var beacon := Node3D.new()
 var marks: Array[Node3D] = []
 
@@ -43,6 +46,9 @@ func _ready() -> void:
 		box(Vector3(2.5*side,1.25,0),Vector3(0.10,2.5,0.10),Color("f6fdd2"),beacon)
 		box(Vector3(2.5*side,2.5,0),Vector3(0.32,0.3,0.32),Color("ff851d"),beacon)
 		rod(Vector3(0,2.4,0),Vector3(side*0.45,2.78,0),0.10,Color("ff871c"),beacon)
+	if route:
+		_build_fork(rng)
+		return
 	var course := Course.new()
 	course.layout = layout
 	add_child(course)
@@ -118,9 +124,13 @@ func _ready() -> void:
 			box(Vector3(x, 0.77, j * 1.39), Vector3(0.112, 0.089, 0.112), Color("ff6923"))
 		for h: float in [0.32, 0.66]:
 			rod(Vector3(x, h, -5.6), Vector3(x, h, 5.6), 0.019, Color("382e28"))
+	_forest(rng)
+
+func _forest(rng: RandomNumberGenerator) -> void:
+	for s: int in [-1, 1]:
 		for i in 160:
 			var pos := Vector3(s * rng.randf_range(7, 42), -4.9, rng.randf_range(-125, 26))
-			if pos.z > -29 and absf(pos.x)<29:
+			if (pos.z > -29 and absf(pos.x)<29) or (route and absf(pos.x)<12):
 				continue
 			var height := rng.randf_range(6.4, 15)
 			rod(pos, pos + Vector3.UP * height * 0.72, 0.12, Color("503425"))
@@ -154,3 +164,25 @@ func show_gate(index: int) -> void:
 	if beacon.visible:
 		beacon.position = layout.gate(index)
 		beacon.rotation.y = (1 if index < layout.gates_per_loop else -1)*(index+1)*TAU/layout.gates_per_loop
+
+func _build_fork(rng: RandomNumberGenerator) -> void:
+	for i in 2:
+		var mark := box(Vector3.ZERO,Vector3(0.53,0.025,0.08),Color("20ff90"))
+		mark.visible = false
+		marks.append(mark)
+	for segment in route.segments:
+		var road := Road.new()
+		road.segment = segment
+		add_child(road)
+		var tint := Color("f48532") if segment.surface == 1 else Color("30ccd8")
+		for step in range(1, floori(segment.length_m())):
+			var f := segment.sample(step)
+			var stripe := box(f.center+f.up*0.028,Vector3(0.11,0.012,0.64),tint)
+			stripe.basis = Basis.looking_at(f.forward,f.up)
+		if segment.successors.is_empty():
+			var end := segment.sample(segment.length_m()-Route.FINISH_MARGIN)
+			for j in 16:
+				for k in 2:
+					box(end.center+Vector3(j*0.25-1.875,0.02,k*0.25),Vector3(0.25,0.02,0.25),
+						Color.WHITE if (j+k)%2 else Color.BLACK)
+	_forest(rng)

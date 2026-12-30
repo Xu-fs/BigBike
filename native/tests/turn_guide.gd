@@ -27,6 +27,9 @@ func run() -> void:
 	check(Guide.lane(0.1) < Guide.lane(0) and Guide.lane(-0.1) > Guide.lane(0), "steering orientation")
 	check(Guide.instruction(0.03, 0) == 0 and Guide.instruction(0.03, 1) == 1, "stable threshold")
 	check(Guide.instruction(-0.1, 1) == -1, "opposite correction")
+	check(Guide.steering_cue(0.11,0.25,1) == 0, "release instead of countersteer")
+	check(Guide.steering_cue(-0.11,-0.25,-1) == 0, "mirrored release")
+	check(Guide.steering_cue(-0.11,0.25,1) == -1, "real handoff")
 	room.server = true
 	room.state = Room.State.RUNNING
 	var panel := Guide.new()

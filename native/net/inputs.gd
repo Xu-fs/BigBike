@@ -9,6 +9,11 @@ var applied := 0
 var prior := PackedInt64Array([0,0,0,0,0])
 var trace := {}
 var sequence := 0
+var await_release := false
+
+func unload() -> void:
+	queue.clear()
+	await_release = prior[0] > 0
 
 func capture(token: int, stamp: int, action := "", value := 0) -> PackedInt64Array:
 	sequence += 1
@@ -44,6 +49,10 @@ func drain(now: int, tick: int, deliver: Callable) -> void:
 		applied = p[1]
 		for i in ACTIONS.size():
 			var value := p[i+3]
+			if i == 0 and await_release:
+				if value > 0:
+					continue
+				await_release = false
 			if value == prior[i]:
 				continue
 			if i == 4 and value < prior[i]:

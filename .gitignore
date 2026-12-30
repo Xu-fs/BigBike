@@ -27,3 +27,4 @@ export_credentials.cfg
 
 # Project-local Godot SDK and export templates
 /.tools/
+__pycache__/

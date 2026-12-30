@@ -19,3 +19,14 @@ static func section(layout: Layout, gate: int, m: float, wet_stop: bool) -> Stri
 	if m < layout.lip + 4:
 		return "松开 W  ·  准备落地"
 	return "冲向终点"
+
+static func trail_hint(f: Dictionary) -> String:
+	if f.done:
+		return "山路测试完成"
+	if f.trail.fork:
+		return "前方分岔 · " + ("右侧碎石捷径" if f.trail.exit == &"cut" else "左侧山脊主线")
+	if f.trail.last:
+		return "沿木板前往终点"
+	if f.trail.left < 10:
+		return "前方合流 · 准备回正"
+	return "连续弯道 · 控速" if f.trail.segment == &"ridge" else "碎石捷径 · 控速"

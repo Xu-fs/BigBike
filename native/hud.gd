@@ -19,6 +19,7 @@ var running := false
 var stats: Label
 var cue: Label
 var net_status: Label
+var reservation: Label
 var feedback: Label
 var route: Label
 var controls: Label
@@ -187,6 +188,9 @@ func _practice_menu(side: int) -> void:
 	if room.paused:
 		_label("已暂停    ·    " + Drill.TITLES[n], 210, 23)
 		_label("保留当前位置与选腿，继续后倒数三秒", 266, 16, GREY)
+	elif room.route:
+		_label("山路全程练习",210,23)
+		_label("按领骑提示通过分岔和合流",266,16,GREY)
 	else:
 		_button("‹", 203, room.cycle_drill.bind(-1), false, 44, 55)
 		_button("›", 203, room.cycle_drill.bind(1), false, 319, 55)
@@ -197,7 +201,8 @@ func _practice_menu(side: int) -> void:
 	var level: String = ["关闭","标准","入门"][room.assist]
 	_label("辅助 · " + level + ("" if room.paused else ("   Y 切换" if pad else "   B 切换")), 296, 15, ORANGE)
 	var completed := room.records.completed(side, room.assist)
-	_label("专项 %d / %d" % [completed, Drill.TITLES.size()-1], 296, 15, COLORS[side], 286)
+	if not room.route:
+		_label("专项 %d / %d" % [completed, Drill.TITLES.size()-1], 296, 15, COLORS[side], 286)
 	var best := room.records.lookup(n, side, room.assist)
 	var summary := "选择你的腿位，AI 负责另一侧"
 	if room.records.error:
@@ -211,7 +216,7 @@ func _practice_menu(side: int) -> void:
 		btn.disabled = room.paused and side != s
 		if side == s:
 			btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
-	for i in range(1, Drill.TITLES.size()):
+	for i in range(1, 1 if room.route else Drill.TITLES.size()):
 		var finished := not room.records.lookup(i, side, room.assist).is_empty()
 		_bar(Vector2(44 + (i-1)*84, 467), Vector2(78, 4), COLORS[side] if finished else Color("253f48"))
 	var mapping := "空格 踩踏    %s 压弯    S 制动    W 下压" % ("A" if side == 1 else "D")
@@ -231,6 +236,7 @@ func refresh() -> void:
 				break
 
 func _rebuild() -> void:
+	reservation = null
 	running = room.state == Room.State.RUNNING
 	bg.visible = not running
 	stripe.visible = not running
@@ -244,7 +250,7 @@ func _rebuild() -> void:
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label(("单人练习" if room.practice else "双人协作") + "    /    " + room.layout.title, 158, 19, GREY)
-	_label("V0.4     •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V0.4.2   •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("方向键选择    A 确认    B 返回" if pad else "方向键选择    Enter 确认    Esc 返回", 682, 14, GREY)
 	if home:
 		_button("单人练习    ·    AI 队友", 210, room.start_practice)
@@ -293,13 +299,15 @@ func _rebuild() -> void:
 		var status := "队友已准备" if room.ready_flags[1-me] else "等待队友准备"
 		if not room.guest:
 			status = "等待队友加入…" if not room.notice else room.notice
-		_label(status, 434, 16, GREY)
+		var label := _label(status, 434, 16, GREY)
+		if room.paused and room.server and not room.guest:
+			reservation = label
 		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.guest or side == 0
 	else:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label(("AI 控制" if room.practice else "队友控制") + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
-		_label(Drill.TITLES[room.drill.mode] + "    ·    左脚先踩" if room.practice else "即将进入八字训练场", 468, 19)
+		_label(Drill.TITLES[room.drill.mode] + "    ·    左脚先踩" if room.practice else "即将进入山路" if room.route else "即将进入八字训练场", 468, 19)
 
 func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 	var item := ColorRect.new()
@@ -323,6 +331,8 @@ func _dashboard() -> void:
 	net_status = _label("",148,15,WHITE,52)
 	minimap = CourseMap.new()
 	minimap.layout = room.layout
+	if room.route:
+		minimap.set_route(room.route)
 	minimap.position = Vector2(1007,99)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(minimap)
@@ -340,6 +350,9 @@ func _dashboard() -> void:
 	controls = _label("",661,15,GREY,328)
 
 func _process(_delta: float) -> void:
+	if reservation:
+		var seconds := ceili(maxi(0, room.reserve_until - Time.get_ticks_msec()) / 1000.0)
+		reservation.text = "等待队友回座 · 剩余 %d 秒" % seconds
 	if not running or room.sample.is_empty():
 		return
 	if leave_until and Time.get_ticks_msec() >= leave_until:
@@ -372,9 +385,11 @@ func _process(_delta: float) -> void:
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := _ride_hint(Guide.section(room.layout, f.gate, m, f.wet_stop))
+	if f.has("trail"):
+		section = Guide.trail_hint(f)
 	stats.text = "%4.1f km/h     %3d rpm     %s    %s" % [f.speed*3.6,f.rpm,surface,"滑移" if f.sliding else ""]
 	route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
-	meter.size.x = 557 * Guide.progress(room.layout, f.gate, m)
+	meter.size.x = 557 * (clampf(m/f.trail.total,0,1) if f.has("trail") else Guide.progress(room.layout, f.gate, m))
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if room.practice:
 		var elapsed := room.drill.ticks / 60.0
@@ -404,6 +419,8 @@ func _process(_delta: float) -> void:
 			cue.text += "    ·    %.2f 秒" % (room.drill.ticks / 60.0)
 			controls.text = "A 再练一次    B 退出练习" if pad else "Enter 再练一次    Esc 退出练习"
 		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
+		if f.has("trail"):
+			feedback.text = "已完成山路    ·    CP %02d    ·    跌落 %d 次" % [f.cp,f.falls]
 		return
 	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"
 	if room.practice and f.leg != leg:
@@ -432,5 +449,5 @@ func _process(_delta: float) -> void:
 			tip = "继续练习" if f.reason == "resume" else "已回到检查点"
 	cue.text = _ride_hint(tip) if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
 	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]
-	if room.practice and room.drill.mode != Drill.FULL:
+	if f.has("trail") or (room.practice and room.drill.mode != Drill.FULL):
 		feedback.text = (f.result[leg] if hints else "提示关闭") + "    ·    转把 %+.0f°    倾角 %+.0f°" % [rad_to_deg(f.steer), rad_to_deg(f.roll)]

@@ -6,6 +6,8 @@ const VOTE_TICKS := 300 # Five seconds at 60 Hz.
 
 signal flight_event(kind: String, tick: int, meters: float, air_ticks: int)
 
+const Trail = preload("res://ride/trail_progress.gd")
+var trail: Trail
 var layout: Layout
 var checkpoint := 0
 var gate := 0
@@ -17,14 +19,19 @@ var reason := ""
 var votes: Array[int] = [0, 0]
 var _flight := 0
 
-func _init(course: Layout) -> void:
+func _init(course: Layout, route: Trail.Route = null) -> void:
 	layout = course
+	if route:
+		trail = Trail.new(route)
 
 func begin_attempt(cause: String) -> float:
 	reason = cause
 	_flight = 0
 	finished = false
 	votes.fill(0)
+	if trail:
+		trail.restore()
+		return trail.s
 	gate = mini(checkpoint, 2) * layout.gates_per_loop
 	return layout.spawn_distance(checkpoint)
 
@@ -37,13 +44,24 @@ func advance(bike: Bike) -> String:
 	for player in 2:
 		if votes[player] <= bike.frames:
 			votes[player] = 0
-	if bike.position.y < -1.4 or bike.basis.y.y < 0.43 or absf(bike.handling.roll) > 0.95:
+	if (not trail and bike.position.y < -1.4) or bike.basis.y.y < 0.43 or absf(bike.handling.roll) > 0.95:
 		falls += 1
 		return "fall"
 	if votes.min() > 0:
 		return "reset"
 	var grounded: bool = bike.loads.min() > 0
-	if gate < layout.gate_count:
+	if trail:
+		var contact := bike.position - bike.basis.y*(bike.cfg.center_height-bike.compression)
+		var cause := trail.advance(contact,-bike.basis.z,grounded)
+		if cause == "fall":
+			falls += 1
+		if not cause.is_empty():
+			return cause
+		checkpoint = trail.history.size()-1
+		gate = checkpoint + int(trail.done)
+		finished = trail.done
+		m = trail.completed_m+trail.s
+	elif gate < layout.gate_count:
 		if m > layout.gravel_start + 2:
 			return "miss"
 		if grounded and bike.position.slide(Vector3.UP).distance_to(layout.gate(gate)) < layout.gate_radius:
@@ -63,14 +81,19 @@ func advance(bike: Bike) -> String:
 			flight_event.emit("takeoff", bike.frames, m, 0)
 		_flight += 1
 	elif _flight > 0:
-		if _flight >= 3 and m > layout.lip - 1 and m < layout.landing_end + 1:
+		if _flight >= 3 and (trail != null or (m > layout.lip - 1 and m < layout.landing_end + 1)):
 			jumps += 1
 		flight_event.emit("landing", bike.frames, m, _flight)
 		_flight = 0
 	return ""
 
 func write_frame(frame: Dictionary, meters: float) -> void:
-	frame.meters = minf(layout.finish, meters)
+	if trail:
+		frame.trail = trail.summary()
+		frame.trail.merge(trail.guidance(frame.speed))
+		frame.meters = trail.completed_m+trail.s
+	else:
+		frame.meters = minf(layout.finish, meters)
 	frame.done = finished
 	frame.cp = checkpoint
 	frame.gate = gate

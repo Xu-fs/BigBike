@@ -14,25 +14,42 @@ def run(folder, name, fps=60):
     log = folder / f'{name}{fps}.log'
     cmd = [GODOT, '--path', ROOT / 'native', '--log-file', log,
            '--fixed-fps', str(fps), '--quit-after', '80000', '--script', f'res://tests/{name}.gd']
+    if name == 'rejoin':
+        cmd += ['--', '--bb-test']
     if name == 'rates' and os.environ.get('BB_DRAW') == '1':
         cmd += ['--disable-vsync', '--resolution', '480x270']
     else:
-        cmd.append('--headless')
-    result = subprocess.run(cmd, env=dict(os.environ, BB_CSV=str(folder / 'contact.csv')),
+        cmd.insert(1, '--headless')
+    result = subprocess.run(cmd, env=dict(os.environ, BB_QA_DIR=str(folder.resolve()), BB_CSV=str(folder / 'contact.csv')),
                             stdout=subprocess.DEVNULL, timeout=120)
     data = log.read_text(encoding='utf-8', errors='replace')
     if result.returncode or 'ERROR:' in data or 'FAIL ' in data:
         raise RuntimeError(data[-2400:])
-    for test, marker in [('desktop_input', 'desktop input checks finished'), ('turn_guide', 'guide checks finished')]:
-        if name == test and marker not in data:
-            raise RuntimeError(f'{test} replay did not reach its final check')
+    markers = {
+        'desktop_input': 'desktop input checks finished',
+        'turn_guide': 'guide checks finished',
+        'ride_config': 'ride config checks finished',
+        'rejoin': 'rejoin checks finished',
+        'guide_latency': 'latency checks finished',
+        'trail_segments': 'trail segment checks finished',
+        'trail_road': 'trail road checks finished',
+        'branches': 'branch checks finished',
+        'trail_ride': 'trail riding checks finished',
+    }
+    if name in markers and markers[name] not in data:
+        raise RuntimeError(f'{name} replay did not reach its final check')
+    if name == 'guide_latency':
+        rows = [json.loads(line[5:]) for line in data.splitlines() if line.startswith('HINT ')]
+        assert len(rows) == 24 and all(r['ok'] and r['opposite'] == 0 for r in rows), rows
+        print('Guide flips', sum(r['flips'] for r in rows), 'handoff', sum(r['handoff'] for r in rows),
+              'worst P95', max(r['p95'] for r in rows))
     if name == 'network':
         rows = (folder / 'contact.csv').read_text().splitlines()
         assert len(rows)==61 and all(row.split(',')[9]=='0' for row in rows[1:])
         print('Network worst conditions', rows[-5], rows[-1])
     if name != 'rates':
         print('PASS', name)
-        if name in ('turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'practice'):
+        if name in ('turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'practice', 'ride_config'):
             print(data.strip())
     return [json.loads(line[5:]) for line in data.splitlines() if line.startswith('RATE ')]
 
@@ -66,6 +83,9 @@ if __name__ == '__main__':
         # course_modules instantiates the HUD. Export builds import only their staging copy.
         subprocess.run([GODOT, '--headless', '--path', ROOT / 'native', '--import',
                         '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
-        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'course_modules', 'practice', 'practice_records', 'desktop_input', 'turn_guide'):
+        for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
+                     'comfort', 'clock_sync', 'transport', 'feedback', 'network',
+                     'course_modules', 'ride_config', 'rejoin', 'practice', 'practice_records',
+                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride'):
             run(Path(work), test)
         compare(Path(work))

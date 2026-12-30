@@ -2,6 +2,8 @@ extends Node
 
 signal changed
 const CONNECT_MS := 5000
+const RESERVE_MS := 30000
+const EXPIRED := "原座位已失效，请重新加入并选腿"
 const Info = preload("res://build_info.gd")
 const PORT := 27431
 enum State { HOME, CONNECTING, LOBBY, COUNTDOWN, RUNNING }
@@ -31,6 +33,9 @@ var last_side: int:
 var port := PORT
 var protocol := Info.PROTOCOL
 const Bike = preload("res://physics/bike.gd")
+const Config = preload("res://net/ride_config.gd")
+var tuning := Config.Tuning.new()
+var room_config := ""
 var bike: Bike
 const Park = preload("res://physics/park.gd")
 var attempt := 0
@@ -38,6 +43,9 @@ var assist := 2
 const CourseRun = preload("res://ride/course_run.gd")
 const ProgressStore = preload("res://ride/progress_store.gd")
 var layout: Park.Layout
+const TrailRoute = preload("res://levels/trail_route.gd")
+const TrailRoad = preload("res://levels/trail_road.gd")
+var route: TrailRoute
 var run: CourseRun
 var received: Array[int] = [-1, -1]
 var sample := {}
@@ -69,8 +77,13 @@ var host_retry := false
 func _mark(event: String) -> void:
 	print("BB ", event, " t_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - started)
 
+func config_id() -> String:
+	var base := Config.signature(layout, tuning)
+	return base if not route else (base + route.signature()).sha256_text()
+
 func _begin(as_host: bool, address := "") -> void:
 	started = Time.get_ticks_msec()
+	room_config = config_id()
 	host_retry = as_host
 	retry_address = address
 	_mark("host" if as_host else "join")
@@ -107,7 +120,7 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_pending)
 
 func _new_run() -> void:
-	run = CourseRun.new(layout)
+	run = CourseRun.new(layout,route)
 	run.flight_event.connect(_on_flight)
 
 func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
@@ -115,6 +128,8 @@ func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
 	_mark("%s attempt=%d tick=%d m=%.2f%s" % [kind, attempt, tick, meters, suffix])
 
 func _reset_room() -> void:
+	if server:
+		resume_key = ""
 	practice = false
 	drill = Drill.new()
 	paused = false
@@ -145,7 +160,7 @@ func _reset_room() -> void:
 func leave(message := "") -> void:
 	if not practice:
 		ProgressStore.save(sample)
-	if server or message.is_empty():
+	if server or message.is_empty() or (state == State.LOBBY and not paused):
 		resume_key = ""
 	state = State.HOME
 	pending.clear()
@@ -198,7 +213,7 @@ func repeat_practice() -> void:
 	act("seat", side)
 
 func cycle_drill(direction: int) -> void:
-	if practice and state == State.LOBBY and not paused:
+	if not route and practice and state == State.LOBBY and not paused:
 		drill.mode = posmod(drill.mode + direction, Drill.TITLES.size())
 		changed.emit()
 
@@ -237,7 +252,8 @@ func join(address: String) -> void:
 
 func _connected() -> void:
 	if state == State.CONNECTING:
-		_hello.rpc_id(1, protocol, Info.BUILD, resume_key if resume_address==retry_address else "")
+		# Keep three arguments so protocol 4 peers can still report a version error.
+		_hello.rpc_id(1, protocol, Info.BUILD + "|" + room_config, resume_key if resume_address==retry_address else "")
 
 func _failed() -> void:
 	if state == State.CONNECTING:
@@ -245,6 +261,8 @@ func _failed() -> void:
 
 func _lost() -> void:
 	if not server and state != State.HOME:
+		if state != State.CONNECTING and (attempt == 0 or sample.get("done", false)):
+			resume_key = ""
 		leave("房主已退出或连接中断，请确认房间后重试。")
 
 func _departed(id: int) -> void:
@@ -253,9 +271,11 @@ func _departed(id: int) -> void:
 		return
 	if bike and (paused or not bike.freeze):
 		guest = 0
-		reserve_until = Time.get_ticks_msec()+30000
+		reserve_until = Time.get_ticks_msec() + RESERVE_MS
 		_pause()
 		return
+	if run.finished:
+		ProgressStore.save(sample)
 	var keep := seats[0]
 	_reset_room()
 	seats[0] = keep
@@ -270,9 +290,15 @@ func _hello(version: int, build: String, key: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if guest == id:
 		return
-	if version != protocol or build != Info.BUILD:
+	# RPCs can arrive before this frame's timeout processing.
+	_expire_reservation(Time.get_ticks_msec())
+	if version != protocol or build.get_slice("|", 0) != Info.BUILD:
 		_reject.rpc_id(id, "版本不匹配，请使用相同构建")
-	elif guest != 0 or (paused and key != resume_key):
+	elif build != Info.BUILD + "|" + room_config or config_id() != room_config:
+		_reject.rpc_id(id, Config.MISMATCH)
+	elif not paused and not key.is_empty():
+		_reject.rpc_id(id, EXPIRED)
+	elif guest != 0 or (paused and (key.is_empty() or key != resume_key)):
 		_reject.rpc_id(id, "房间已满")
 	else:
 		pending.erase(id)
@@ -303,6 +329,8 @@ func _restore(frame: Dictionary) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _reject(reason: String) -> void:
 	if state == State.CONNECTING:
+		if reason == EXPIRED:
+			resume_key = ""
 		leave(reason)
 
 func local_index() -> int:
@@ -318,15 +346,21 @@ func act(action: String, value := 0) -> void:
 			else:
 				_send_input(action,value)
 		return
+	if not practice and action == "ready" and config_id() != room_config:
+		leave(Config.MISMATCH)
+		return
 	outgoing += 1
 	if server:
 		_apply(0, action, value, outgoing, attempt)
 	else:
-		_request.rpc_id(1, action, value, outgoing, attempt)
+		_request.rpc_id(1, action, value, outgoing, attempt, assist)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request(action: String, value: int, seq: int, token: int) -> void:
+func _request(action: String, value: int, seq: int, token: int, level: int) -> void:
 	if state == State.LOBBY and server and guest != 0 and multiplayer.get_remote_sender_id() == guest:
+		if token != attempt or (action == "ready" and level != assist):
+			_publish()
+			return
 		_apply(1, action, value, seq, token)
 
 func _peer() -> int:
@@ -402,6 +436,9 @@ func _apply_lobby(index: int, action: String, value: int) -> void:
 	elif action == "ready" and seats[index] != 0 and (guest != 0 or practice):
 		ready_flags[index] = bool(value)
 		if ready_flags[0] and ready_flags[1]:
+			if not practice and config_id() != room_config:
+				leave(Config.MISMATCH)
+				return
 			state = State.COUNTDOWN
 			_mark("both_ready")
 			countdown = 3
@@ -410,13 +447,17 @@ func _apply_lobby(index: int, action: String, value: int) -> void:
 		return
 	_publish()
 
+func _expire_reservation(now: int) -> void:
+	if not server or not paused or guest or not reserve_until or now < reserve_until:
+		return
+	ProgressStore.save(sample)
+	_reset_room()
+	notice = "重连等待结束，可重新选腿"
+	changed.emit()
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
-	if paused and not guest and reserve_until and now>=reserve_until:
-		ProgressStore.save(sample)
-		_reset_room()
-		notice = "重连等待结束，可重新选腿"
-		changed.emit()
+	_expire_reservation(now)
 	if guest and now >= next_probe and not muted:
 		next_probe = now + 300
 		_probe.rpc_id(_peer(),now)
@@ -433,6 +474,9 @@ func _process(_delta: float) -> void:
 		countdown -= 1
 		tick_at += 1000
 		if countdown == 0:
+			if not practice and config_id() != room_config:
+				leave(Config.MISMATCH)
+				return
 			state = State.RUNNING
 			if paused:
 				_resume()
@@ -446,18 +490,22 @@ func _process(_delta: float) -> void:
 
 func _release_remote() -> void:
 	var input: Inputs = streams[1]
-	input.queue.clear()
-	# Retain the prior state so a held key cannot create a fresh edge on return.
+	input.unload()
+	# The next pedal edge must follow a release, even for an analog trigger.
 	controls.release(bike, 1, seats[1], input.applied + 1)
 	run.votes[1] = 0
 	unloaded = true
 
 func _pause() -> void:
+	# A second disconnect during the resume countdown must not overwrite
+	# the pre-freeze velocity. Preserve flight through a network pause.
+	if not paused:
+		var keep_motion: bool = practice or (bike.frames > 2 and bike.loads.max() == 0)
+		_paused_velocity = bike.linear_velocity if keep_motion else Vector3.ZERO
+		_paused_spin = bike.angular_velocity if keep_motion else Vector3.ZERO
 	paused = true
+	countdown = 0
 	state = State.LOBBY
-	if practice:
-		_paused_velocity = bike.linear_velocity
-		_paused_spin = bike.angular_velocity
 	bike.set_physics_process(false)
 	bike.freeze = true
 	ready_flags.assign([false, practice])
@@ -484,8 +532,8 @@ func _resume() -> void:
 	unloaded = false
 	_clear_controls()
 	bike.freeze = false
-	bike.linear_velocity = _paused_velocity if practice else Vector3.ZERO
-	bike.angular_velocity = _paused_spin if practice else Vector3.ZERO
+	bike.linear_velocity = _paused_velocity
+	bike.angular_velocity = _paused_spin
 	bike.set_physics_process(true)
 	run.reason = "resume"
 	sample = snapshot()
@@ -512,9 +560,16 @@ func spawn(cause: String) -> void:
 	received.fill(-1)
 	controls = RideControls.new()
 	bike = Bike.new()
+	bike.cfg = tuning.duplicate()
 	bike.cfg.assist = assist
 	add_child(bike)
-	bike.place(distance, 0, 0, true)
+	if run.trail:
+		TrailRoad.enable_rails(bike)
+		var origin := run.trail.spawn_frame()
+		bike.basis = Basis.looking_at(origin.forward,origin.up)
+		bike.position = origin.center + origin.up*bike.cfg.center_height
+	else:
+		bike.place(distance, 0, 0, true)
 	playback.clear(attempt)
 	sample = snapshot()
 	_mark("attempt=%d cp=%d cause=%s" % [attempt, run.checkpoint, cause])
@@ -584,7 +639,17 @@ func _physics_process(_dt: float) -> void:
 	elif run.checkpoint != old_cp:
 		_event("checkpoint")
 	elif guest and Engine.get_physics_frames() % (60 / Playback.HZ) == 0:
-		_motion.rpc_id(guest,sample)
+		_motion.rpc_id(guest,_motion_payload())
+
+# Keep the high-rate channel under ENet's MTU. Shared route data is
+# reconstructed locally, reliable checkpoint/restore messages stay complete.
+func _motion_payload() -> Dictionary:
+	if not route:
+		return sample
+	var frame := sample.duplicate()
+	var t: Dictionary = frame.trail
+	frame.trail = [t.path,t.s,t.aim,t.marker,t.exit,t.total]
+	return frame
 
 func _event(kind: String) -> void:
 	event_id += 1
@@ -616,6 +681,14 @@ func render_frame() -> Dictionary:
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _motion(frame: Dictionary) -> void:
 	if not server and state == State.RUNNING and not muted:
+		if route and frame.get("trail") is Array:
+			var t: Array = frame.trail
+			var segment := route.find(t[0].back())
+			var spawn := TrailRoute.START if t[0].size()==1 else TrailRoute.ENTRY
+			frame.trail = {"route":route.route_id,"segment":segment.segment_id,"path":t[0],
+				"s":t[1],"aim":t[2],"marker":t[3],"exit":t[4],"total":t[5],"spawn_m":spawn,
+				"forward":segment.sample(spawn).forward,"left":segment.length_m()-t[1],
+				"fork":segment.successors.size()>1,"last":segment.successors.is_empty()}
 		_accept(frame)
 
 func _publish() -> void:
@@ -626,6 +699,9 @@ func _publish() -> void:
 @rpc("authority", "call_remote", "reliable")
 func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, total: int, side: int, token: int, level: int, suspended := false) -> void:
 	if server or state == State.HOME:
+		return
+	if stage == State.COUNTDOWN and config_id() != room_config:
+		leave(Config.MISMATCH)
 		return
 	if state == State.CONNECTING:
 		_mark("handshake")
@@ -638,7 +714,9 @@ func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, 
 	assist = level
 	paused = suspended
 	if attempt != token or state != State.RUNNING:
-		sample = {}
+		# Keep the restored snapshot while both riders confirm their seats.
+		if not suspended or attempt != token:
+			sample = {}
 		local_down = false
 		local_seq = 0
 		streams = [Inputs.new(), Inputs.new()]

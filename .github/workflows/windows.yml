@@ -45,8 +45,10 @@ jobs:
           Get-Content "$dir/boot.log"
           if ($p.ExitCode -ne 0 -or !(Select-String 'BIGBIKE scene ready' "$dir/boot.log") -or (Select-String 'ERROR:' "$dir/boot.log")) { throw 'Windows boot failed' }
           if (Test-Path tools/test_lan.py) {
-            python tools/test_lan.py --app $app
+            python tools/test_lan.py --app $app --phase-trace "$dir/phase.jsonl"
             if ($LASTEXITCODE -ne 0) { throw 'Debug LAN test failed' }
+            python tools/phase_probe.py "$dir/phase.jsonl"
+            if ($LASTEXITCODE -ne 0) { throw 'Crank phase control failed' }
           }
       - name: Test paired Release build
         shell: pwsh
@@ -57,8 +59,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
           $dir = "$env:BB_OUT/$version/Release/windows"
           Get-Content "$dir/manifest.json"
-          python tools/test_lan.py --app "$dir/BigBike.exe" --finish
+          python tools/test_lan.py --app "$dir/BigBike.exe" --finish --phase-trace "$dir/phase.jsonl"
           if ($LASTEXITCODE -ne 0) { throw 'Release LAN test failed' }
+          python tools/phase_probe.py "$dir/phase.jsonl"
+          if ($LASTEXITCODE -ne 0) { throw 'Crank phase control failed' }
       - name: Verify Jolt, crank and frame-rate replays
         shell: pwsh
         run: python tools/test_physics.py

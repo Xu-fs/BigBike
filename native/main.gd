@@ -19,6 +19,16 @@ func _enter_tree() -> void:
 	if layout == null or not layout.validate():
 		push_error("Invalid BigBike course layout, using Pine Ridge")
 		layout = load(Room.Park.DEFAULT_PATH)
+	for arg in OS.get_cmdline_user_args():
+		if arg in ["--bb-route=ridge","--bb-route=cut"]:
+			var shortcut: bool = arg == "--bb-route=cut"
+			var trial := preload("res://levels/fork_trial.gd").build(shortcut)
+			if trial.validate():
+				layout = layout.duplicate()
+				layout.title = "山路测试 · " + ("碎石捷径" if shortcut else "山脊主线")
+				$Session.route = trial
+				$Trail.route = trial
+			break
 	$Trail.layout = layout
 	$Session.layout = layout
 
@@ -31,6 +41,10 @@ func _ready() -> void:
 	Input.joy_connection_changed.connect(_on_pad_changed)
 	_update_camera()
 	print("BIGBIKE scene ready | ", Engine.get_version_info().string, " | ", OS.get_name(), " | ", Room.Info.BUILD, " t_ms=", Time.get_ticks_msec())
+	if "--bb-observe" in OS.get_cmdline_user_args():
+		var observer := preload("res://net/ride_observer.gd").new()
+		observer.room = room
+		add_child(observer)
 	if "--bb-test" in OS.get_cmdline_user_args():
 		var driver := preload("res://test_driver.gd").new()
 		add_child(driver)
@@ -129,7 +143,11 @@ func _process(delta: float) -> void:
 		return
 	var weight := 1.0 if seen_attempt != frame.attempt else 1.0-exp(-28*delta)
 	seen_attempt = frame.attempt
-	$Trail.show_gate(-1 if room.practice and room.drill.mode == Room.Drill.RELAY else frame.gate)
+	if frame.has("trail"):
+		$Trail.beacon.visible = not frame.done
+		$Trail.beacon.position = frame.trail.marker
+	else:
+		$Trail.show_gate(-1 if room.practice and room.drill.mode == Room.Drill.RELAY else frame.gate)
 	$Rider.position = $Rider.position.lerp(frame.position,weight)
 	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
 	$Rider.rotation.y = lerp_angle($Rider.rotation.y, frame.heading, weight)
