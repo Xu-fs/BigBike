@@ -1,14 +1,25 @@
 # BigBike 开发交接
 
-## 林间桥第三阶段 · 特色玩法（P1，PR 待评审）
+## 第四阶段 · 游戏体验（P2，[PR #4](https://github.com/p1ggy929/BigBike/pull/4)）
 
-开发基线 `a92a011`，交付分支 `Xu-fs/BigBike:feature/forest-environment`，第二、第三阶段合并为一次 PR 交付，目标为上游 `main`，等待队友评审，不直接合并。详见[特色玩法验收](docs/qa/forest-gameplay.md)。
+基线为 PR #3 合并提交 `c1b8def`。本轮来自 `Xu-fs/BigBike:feature/forest-environment` 的 `6b3306c`，通讯协议升级到 7。双方需一起升级，赛道几何和物理参数保持不变。
+
+- **选择与表现**　[HUD](native/hud.gd)、[CourseMap](native/course_map.gd) 新增路线选择及真实路网缩略图、剩余距离、检查点动画和结算；[Main](native/main.gd) 利用原有三秒倒数播放可关闭的开场镜头。
+- **体验模块**　[RideExperience](native/levels/ride_experience.gd) 提供只读距离估算、曲线预警、原因映射、分段格式及纪录 key。Pine Ridge 双圈剩余距离按门估算，林间桥分岔前随建议路线变化。H 可关闭游戏内提示。
+- **权威计时与重赛**　[CourseRun](native/ride/course_run.gd) 累计 60 Hz 骑行时间与检查点时间，快照由 [Session](native/session.gd) 同步；高速路网快照紧凑编码，完整可靠快照保留诊断字段。结算后练习保留设置一键开跑，双人须双方确认并保留连接与腿位，重新计时。完整赛道纪录文件 `course-results-v1.json` 单独保存，按配置、分支、模式、腿与辅助隔离。
+- **验证**　Windows 作者自测和 macOS 复核均通过 29 组回归与 24 组帧率对照。Mac 同机 ENet 跑完松岭、林间桥两条路线及林间桥双人重赛。短程终点测试曾在开局帧注入结算，现等待两端进入后续物理帧再注入，保留原有计时、去重和重赛断言。详情见[第四阶段 QA](docs/qa/forest-experience.md)。
+- **下一步**　核对合并提交的 Windows CI，补实体双机、真人首通和低配机帧时间。手册 V0.5-03 仍缺教学提示的分阶段淡出、最长连续交替和共同重试次数。
+
+
+## 林间桥第三阶段 · 特色玩法（P1，PR #3 已合并）
+
+开发基线 `a92a011`，交付分支 `Xu-fs/BigBike:feature/forest-environment`，第二、第三阶段合并为一次 PR 交付，目标为上游 `main`，队友已在上游合并 PR #3。详见[特色玩法验收](docs/qa/forest-gameplay.md)。
 
 - **地图**　林间桥路线升级 `forest_bridge_v3`。旧 `forest_bridge_v2` 仍只在历史基线存在。紧弯三次交替，木闸及双分支、断桥几何、CP 编号和共同复位语义不变。新版道路总长约 990.74 m（扣除起终点余量，主线实际约 987 m，捷径约 966 m）。
 - **模块**　[ForestChallenges](native/levels/forest_bridge/forest_challenges.gd) 作为只读阶段策略统一 AI 节奏、刹车、压车/释放、冲刺和 HUD；[RidingLine](native/ride/riding_line.gd)、[RouteGuide](native/levels/route_guide.gd)、[HUD](native/hud.gd) 消费权威快照。湿木板沿用 Project Tuning 的真实摩擦系数 0.31，硬土为 0.83，不修改旧松岭物理。地图新版签名自动使两端配置不同的联机被拒绝，新练习成绩按路线签名存储，保留旧成绩。
 - **美术联动**　新紧弯的地形净空增加弧长采样与二维距离，不再只用同 Z 横向距离。湿桥与干桥色泽区分，方向路标及冲刺箭头沿真实切线摆放。当前 25 地形块、217 批、10,669 植被/岩草实例、1,752 路面采样点最大地形高度差 −0.38 m，装饰无碰撞。
 - **回归**　Windows 全量 28 命名测试和 24 组帧率对照通过；低速断桥按原规则复位，加速后可越过，两个玩家共同下压达到 0.078 m 压缩并在坡唇前松开，三套完整骑行均到 CP06 完赛，最后直道峰值约 27.7～28.0 km/h。Windows 同机真实 ENet 双进程的缓坡和断桥完整测试均通过（复位、重连、检查点、唯一结算，各核对 587 个共同 tick 闸门信号）。对两种材质从 6 m/s 合力制动的实际距离为 3.36 m（硬土）/5.68 m（湿木）。最新 QA 日志位于 `builds/qa-forest-gameplay-20261230/`。保留 Jolt 作业上限警告，未定位根因。没有真人、macOS、外网和低配机帧率结论。
-- **试玩**　现有 Godot 4.5.1 启动 `native/levels/forest_bridge/forest_bridge.tscn`。先单人或双人走湿桥，随后在练习准备页改 AI 领骑为断桥。H 可关提示。评审与试玩确认后再合并。后续手册 V0.5-03 的分段教学淡出和共同结算统计未完成。
+- **试玩**　现有 Godot 4.5.1 启动 `native/levels/forest_bridge/forest_bridge.tscn`。先单人或双人走湿桥，随后在练习准备页改 AI 领骑为断桥。H 可关提示。真人试玩仍待补充。后续手册 V0.5-03 的分段教学淡出和共同结算统计未完成。
 
 ## 林间桥第二阶段 · 自然环境与美术（P1）
 

@@ -215,6 +215,40 @@ func repeat_practice() -> void:
 	state = State.LOBBY
 	act("seat", side)
 
+func quick_replay() -> void:
+	if state != State.RUNNING or not sample.get("done", false):
+		return
+	if practice:
+		repeat_practice()
+		act("ready", 1)
+	else:
+		act("rematch", int(not ready_flags[local_index()]))
+
+func _rematch(index: int, value: int) -> void:
+	if not server or practice or not guest or state != State.RUNNING or not run.finished or value not in [0, 1]:
+		return
+	ready_flags[index] = bool(value)
+	if ready_flags[0] and ready_flags[1]:
+		if config_id() != room_config:
+			leave(Config.MISMATCH)
+			return
+		# Keep the ENet room, seats, assist and monotonically increasing attempt/event ids.
+		if is_instance_valid(bike):
+			bike.queue_free()
+			bike = null
+		_new_run()
+		controls = RideControls.new()
+		streams = [Inputs.new(), Inputs.new()]
+		received.fill(-1)
+		local_seq = 0
+		local_down = false
+		sample = {}
+		playback.clear(attempt)
+		state = State.COUNTDOWN
+		countdown = 3
+		tick_at = Time.get_ticks_msec() + 1000
+	_publish()
+
 func cycle_drill(direction: int) -> void:
 	if not route and practice and state == State.LOBBY and not paused:
 		drill.mode = posmod(drill.mode + direction, Drill.TITLES.size())
@@ -343,6 +377,13 @@ func act(action: String, value := 0) -> void:
 	if state < State.LOBBY:
 		return
 	if state == State.RUNNING:
+		if action == "rematch" and not practice and sample.get("done", false):
+			if server:
+				_rematch(0, value)
+			else:
+				outgoing += 1
+				_request.rpc_id(1, action, value, outgoing, attempt, assist)
+			return
 		if action in Inputs.ACTIONS and not run.finished:
 			if action == "lean" and practice and drill.mode == Drill.TURN and assist == 2:
 				drill.lean_held = value == 1
@@ -360,6 +401,10 @@ func act(action: String, value := 0) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _request(action: String, value: int, seq: int, token: int, level: int) -> void:
+	if server and guest != 0 and multiplayer.get_remote_sender_id() == guest and state == State.RUNNING and action == "rematch":
+		if token == attempt and level == assist:
+			_rematch(1, value)
+		return
 	if state == State.LOBBY and server and guest != 0 and multiplayer.get_remote_sender_id() == guest:
 		if token != attempt or (action == "ready" and level != assist):
 			_publish()
@@ -636,6 +681,9 @@ func _physics_process(_dt: float) -> void:
 	if run.finished:
 		if practice and (drill.mode == Drill.FULL or drill.passed):
 			records.record(drill.mode, seats[0], assist, drill.ticks)
+		if not practice:
+			ready_flags.fill(false)
+			_publish()
 		_event("finish")
 	elif attempt!=old_attempt:
 		_event("reset")
@@ -650,10 +698,16 @@ func _motion_payload() -> Dictionary:
 	if not route:
 		return sample
 	var frame := sample.duplicate()
+	# Derivable wheel rate and authority-only velocity are not needed on
+	# the high-rate trail channel. Keep them on reliable full snapshots.
+	frame.erase("velocity")
+	frame.erase("wheel_rate")
 	var t: Dictionary = frame.trail
 	frame.trail = [t.path,t.s,t.aim,t.marker,t.exit,t.total]
 	if t.has("timber"):
 		frame.trail.append(t.timber)
+	frame.trail.append(frame.experience)
+	frame.erase("experience")
 	return frame
 
 func _event(kind: String) -> void:
@@ -696,6 +750,8 @@ func _motion(frame: Dictionary) -> void:
 				"fork":segment.successors.size()>1,"last":segment.successors.is_empty()}
 			if route.route_id == CourseRun.Forest.ID:
 				frame.trail.timber = t[6]
+			frame.experience = t.back()
+			frame.wheel_rate = frame.speed/tuning.radius
 		_accept(frame)
 
 func _publish() -> void:

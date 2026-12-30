@@ -15,6 +15,8 @@ var seen_attempt := 0
 var riding := false
 var distance := 3.52
 var elevation := 0.19
+var intro_elapsed := 0.0
+var intro_active := false
 
 func _enter_tree() -> void:
 	# Inject the same layout before either child builds colliders or starts a room.
@@ -126,6 +128,11 @@ func _notification(what: int) -> void:
 		local_input.clear()
 
 func _on_state() -> void:
+	if room.state == Room.State.COUNTDOWN and not room.paused and not intro_active:
+		intro_active = true
+		intro_elapsed = 0.0
+	elif room.state != Room.State.COUNTDOWN:
+		intro_active = false
 	if seen_attempt != room.attempt:
 		local_input.clear()
 	if riding == (room.state == Room.State.RUNNING):
@@ -150,6 +157,18 @@ func _process(delta: float) -> void:
 	# Gate and HUD consume the same accepted authority sample, including restores.
 	if forest_bridge and not room.sample.is_empty():
 		$Trail.land.set_phase(room.sample.trail.timber)
+	if intro_active and not riding:
+		intro_elapsed += delta
+		# Local-only camera during the existing three-second countdown.
+		if $HUD.intro_enabled and intro_elapsed < 3.0:
+			var t := smoothstep(0.0,1.0,clampf(intro_elapsed/2.7,0.0,1.0))
+			var target := Vector3(0,0.9,-9).lerp(Vector3(0,0.917,0),t)
+			var near := target + Vector3.BACK.rotated(Vector3.RIGHT,-0.19).rotated(Vector3.UP,1.03)*3.52
+			camera.position = Vector3(8,8,8).lerp(near,t)
+			camera.look_at(target)
+			camera.h_offset = -0.75
+		else:
+			_update_camera()
 	var frame := room.render_frame()
 	if not riding or frame.is_empty():
 		return

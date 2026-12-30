@@ -90,6 +90,16 @@ func _process(_delta: float) -> void:
 				edge = 0
 			"mute": room.muted = cmd[1]=="1"
 			"drop": room._lost()
+			"rematch": room.quick_replay()
+			"test_finish":
+				# Explicit QA mailbox only: inject a terminal authority state to
+				# exercise the finish/rematch wire flow without a four-minute lap.
+				if room.server and room.state == room.State.RUNNING and room.bike:
+					room.run.ride_ticks = 599
+					room.run.split_ticks.assign([600])
+					room.run.finished = true
+					if room.run.trail:
+						room.run.trail.done = true
 			"finish_again":
 				for i in 10:
 					room._critical.rpc_id(room.guest,room.event_id,"finish",room.sample)
@@ -161,6 +171,7 @@ func _process(_delta: float) -> void:
 		print("TIMBER ",room.attempt," ",gate_tick," ",room.sample.trail.timber," ",land.phase)
 	var state := JSON.stringify({
 		"drill":room.drill.mode, "passed":room.drill.passed,
+		"experience":Array(room.sample.get("experience", PackedInt32Array())),
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
 		"paused":room.paused, "local":room.local_down, "settled":room.settlements,
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),

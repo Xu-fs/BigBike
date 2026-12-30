@@ -13,6 +13,7 @@ const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
 var timber_phase := 0
 var trail_ticks := 0
+var ride_ticks := 0
 var split_ticks: Array[int] = []
 var layout: Layout
 var checkpoint := 0
@@ -46,6 +47,9 @@ func request_reset(player: int, tick: int) -> void:
 
 ## Returns a respawn cause, never changes or frees the bike during a physics step.
 func advance(bike: Bike) -> String:
+	var previous_cp := checkpoint
+	var was_finished := finished
+	ride_ticks += 1
 	if trail:
 		trail_ticks += 1
 		if trail.route.route_id == Forest.ID:
@@ -81,8 +85,6 @@ func advance(bike: Bike) -> String:
 				if ray.z <= deck.z and tyre_y < deck.y - 0.10:
 					falls += 1
 					return "gap"
-		if trail.history.size() - 1 > checkpoint or (trail.done and not finished):
-			split_ticks.append(trail_ticks)
 		checkpoint = trail.history.size()-1
 		gate = checkpoint + int(trail.done)
 		finished = trail.done
@@ -102,6 +104,9 @@ func advance(bike: Bike) -> String:
 			checkpoint = 4
 		if m >= layout.finish:
 			finished = true
+	if checkpoint > previous_cp or (finished and not was_finished):
+		# A finish at the same checkpoint still has its own split.
+		split_ticks.append(ride_ticks)
 	if bike.frames > 2 and bike.loads.max() == 0:
 		if _flight == 0:
 			flight_event.emit("takeoff", bike.frames, m, 0)
@@ -130,3 +135,5 @@ func write_frame(frame: Dictionary, meters: float) -> void:
 	frame.reason = reason
 	frame.votes = 2 - votes.count(0)
 	frame.wet_stop = wet_stop
+	# Compact integer array travels on both motion and reliable channels.
+	frame.experience = PackedInt32Array([ride_ticks] + split_ticks)
