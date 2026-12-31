@@ -121,11 +121,10 @@ def lap(a, b, side):
     a.send('ready')
     b.wait(flags=[True,False])
     b.send('click 准备')
-    for seconds in [3,2,1]:
-        for c in [a,b]:
-            c.wait(state=3, seconds=seconds)
-    for c in [a,b]:
-        c.wait(state=4)
+    for c in (a, b):
+        started = c.wait(state=4, seconds=0)
+        assert started['countdown_trace'] == [3, 2, 1], (c.path.name, side, started)
+        print('COUNTDOWN', c.path.name, 'host', a.path.name, 'side', side, started['countdown_trace'])
     before = a.wait()['angle'], b.wait()['angle']
     a.send('rotate')
     time.sleep(.15)
@@ -147,6 +146,10 @@ def lap(a, b, side):
     if args.phase_only:
         a.send('leave')
         a.wait(state=0)
+        b.wait(state=0)
+        # A mid-ride host disconnect preserves the guest's reconnect ticket.
+        # End that session explicitly before joining a new room at the same IP.
+        b.send('leave')
         b.wait(state=0)
         return
     for c in [a,b]:

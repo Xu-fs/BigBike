@@ -59,6 +59,9 @@ func _ready() -> void:
 		var sky_material := ShaderMaterial.new()
 		sky_material.shader = preload("res://levels/forest_bridge/forest_sky.gdshader")
 		env.sky.sky_material = sky_material
+		# Slowly updated cloud offset; avoid regenerating the cubemap every frame.
+		env.sky.radiance_size = Sky.RADIANCE_SIZE_64
+		env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	else:
 		box(Vector3(0,-5,-48), Vector3(190,0.2,225), Color("608e53"))
 	add_child(beacon)
