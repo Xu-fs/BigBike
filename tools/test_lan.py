@@ -15,6 +15,7 @@ from phase_probe import check_phase
 parser = argparse.ArgumentParser()
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
+parser.add_argument('--mailbox-only', action='store_true', help='Check that an empty command cannot consume a sequence number')
 parser.add_argument('--finish', action='store_true', help='Ride the full park with each host, including a fall and reset')
 parser.add_argument('--experience-only', action='store_true', help='Exercise finish records and cooperative replay with a QA-only terminal fixture')
 parser.add_argument('--recovery-only', action='store_true', help='Exercise a real 30 s seat expiry')
@@ -63,7 +64,7 @@ class Client:
         tmp.rename(self.path / f'{self.n}.cmd')
         self.n += 1
 
-    def wait(self, timeout=10, *, min_tick=None, **expected):
+    def wait(self, timeout=10, *, min_tick=None, min_deferred_reads=0, **expected):
         deadline = time.monotonic()+timeout
         state = None
         while time.monotonic() < deadline and self.p.poll() is None:
@@ -75,11 +76,14 @@ class Client:
             if min_tick is not None and state['tick'] < min_tick:
                 time.sleep(.01)
                 continue
+            if state.get('deferred_reads', 0) < min_deferred_reads:
+                time.sleep(.01)
+                continue
             if state['seq'] == self.n and all(state[k] == v for k,v in expected.items()):
                 assert state['riders'] == 1, state
                 return state
             time.sleep(.01)
-        raise AssertionError((self.path.name, expected, state, self.p.poll()))
+        raise AssertionError((self.path.name, {'seq': self.n, **expected}, state, self.p.poll()))
 
     def close(self):
         if self.p.poll() is None:
@@ -526,6 +530,20 @@ def relay_pair(host, guest):
 
 
 def suite(a,b,c):
+    if args.mailbox_only:
+        b.send('repeat')
+        b.send('leave')
+        b.wait(state=0)
+        # Fault injection: expose the file before its contents are readable.
+        path = b.path / f'{b.n}.cmd'
+        path.touch()
+        b.wait(state=0, min_deferred_reads=1)
+        path.write_text('host', encoding='utf-8')
+        b.n += 1
+        b.wait(state=2, command='host')
+        relay_pair(b, a)
+        print('PASS delayed mailbox command, host and guest joined')
+        return
     if args.experience_only:
         experience_only(a,b)
         return

@@ -1,5 +1,11 @@
 # BigBike 开发交接
 
+## 联机测试命令读取
+
+- 基线 `64651d0` 的 [Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52904576786) 在 Debug 四组换位后，取消连接再建房时仍停留在首页，最后看到序号 96，日志缺少对应建房事件。未进入接力专项、Release 和物理步骤。首次失败缺少命令名和读取结果，无法确认 Windows 根因。
+- Mac 给 [测试驱动](native/test_driver.gd) 投递空文件后补写建房命令，旧版确认序号却留在首页。现在只在拿到非空内容后消费序号，并记录最近命令名和延迟读取次数。仅影响 `--bb-test`。按下方环境设置运行 `python3 tools/test_lan.py --app "$GODOT" --project native --mailbox-only`，验证取消连接、空读不前进、原序号建房、双人补救和共同摔车。Mac 通过，首次失败与复测见本机 `builds/cadence.JKXwTRUx/mail-before.log`、`mail-final.log`。常规联机验收时限与断言不变。按修复提交 SHA 另查 Windows。
+- 另在 `64651d0` 跑完 Mac 源码 `--route forest-jump`，双进程复位、重连、终点分段、唯一结算和重赛通过，720 个共同物理帧的木闸信号一致（`forest-jump.log`）。
+
 ## 限时接力
 
 基线 `8bd2f11`（PR #5 已合并），开工时 GitHub 开放 PR 为 0。独立玩法修订 `0.5.0-relay1`，协议 8，规则 2，Godot 4.5.1 Standard。双端同时升级，旧存档保留，练习与全程按新配置另计。

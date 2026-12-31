@@ -4,6 +4,8 @@ extends Node
 var room: Node
 var root := ""
 var sequence := 0
+var last_command := ""
+var deferred_reads := 0
 var last := ""
 var started := 0
 const Pilot = preload("res://ride/riding_line.gd")
@@ -70,10 +72,23 @@ func start(session: Node) -> void:
 		return
 	room.port = int(OS.get_environment("BB_QA_PORT"))
 
-func _process(_delta: float) -> void:
+func _read_command() -> String:
 	var path := root.path_join(str(sequence) + ".cmd")
-	if FileAccess.file_exists(path):
-		var cmd := FileAccess.get_file_as_string(path).strip_edges().split(" ")
+	if not FileAccess.file_exists(path):
+		return ""
+	# A visible mailbox entry does not guarantee that the open/read succeeded.
+	# Leave this sequence pending and keep publishing frames until it is readable.
+	var file := FileAccess.open(path, FileAccess.READ)
+	var line := file.get_as_text().strip_edges() if file else ""
+	if line.is_empty():
+		deferred_reads += 1
+	return line
+
+func _process(_delta: float) -> void:
+	var line := _read_command()
+	if not line.is_empty():
+		var cmd := line.split(" ")
+		last_command = cmd[0]
 		sequence += 1
 		match cmd[0]:
 			"click":
@@ -204,7 +219,8 @@ func _process(_delta: float) -> void:
 		"tick":room.sample.get("tick",-1), "host_ms":room.host_time(),
 		"cursor":room.playback.cursor, "delay_ms":room.clock.delay(),
 		"buffer_ms":0 if room.server else room.Playback.BUFFER_MS,
-		"seq": sequence, "state": room.state, "guest": room.guest, "role": room.seats,
+		"seq": sequence, "command": last_command, "deferred_reads": deferred_reads,
+		"state": room.state, "guest": room.guest, "role": room.seats,
 		"assist":room.assist, "flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
 		"side": room.last_side, "seconds":room.countdown, "notice":room.notice,
 		"angle":snappedf(get_parent().yaw, 0.001)
