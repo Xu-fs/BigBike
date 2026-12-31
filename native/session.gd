@@ -182,7 +182,7 @@ func start_practice() -> void:
 	started = Time.get_ticks_msec()
 	server = true
 	practice = true
-	records.open(layout, route.signature() if route and route.route_id == CourseRun.Forest.ID else "")
+	records.open(layout, config_id())
 	resume_key = ""
 	notice = ""
 	state = State.LOBBY

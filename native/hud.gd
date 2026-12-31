@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Room = preload("res://session.gd")
+const Crank = Room.Bike.Crank
 const Drill = preload("res://ride/practice_drill.gd")
 const ORANGE := Color("ff712d")
 const WHITE := Color("f5faf7")
@@ -18,6 +19,7 @@ var stripe := ColorRect.new()
 var running := false
 var stats: Label
 var cue: Label
+var rescue_bar: ColorRect
 var net_status: Label
 var reservation: Label
 var feedback: Label
@@ -379,6 +381,7 @@ func _rebuild() -> void:
 		_label(("AI 控制" if room.practice else "队友控制") + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
 		_label(Drill.TITLES[room.drill.mode] + "    ·    左脚先踩" if room.practice else "即将进入山路" if room.route else "即将进入八字训练场", 468, 19)
+		_label("1.5 秒内换脚，红条消失前还能补踩", 510, 16, GREY)
 
 func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 	var item := ColorRect.new()
@@ -426,6 +429,8 @@ func _dashboard() -> void:
 	toast.add_theme_constant_override("outline_size", 8)
 	toast.modulate.a = 0
 	_bar(Vector2(306,575),Vector2(668,125),Color("081c23e8"))
+	rescue_bar = _bar(Vector2(306,575),Vector2(668,5),Color("ff6555"))
+	rescue_bar.visible = false
 	cue = _label("",585,22,COLORS[side],328)
 	feedback = _label("",628,16,WHITE,328)
 	controls = _label("",661,15,GREY,328)
@@ -449,6 +454,8 @@ func _process(_delta: float) -> void:
 	minimap.frame = f
 	minimap.queue_redraw()
 	var leg := room.seats[room.local_index()]-1
+	rescue_bar.visible = not f.done and f.relay >= Crank.WARN_TICKS
+	cue.add_theme_color_override("font_color", rescue_bar.color if rescue_bar.visible else COLORS[leg+1])
 	var turn_drill := room.practice and room.drill.mode == Drill.TURN
 	turn_guide.visible = minimap.visible and not f.done and (room.drill.mode == Drill.FULL or turn_drill)
 	if turn_guide.visible:
@@ -545,16 +552,30 @@ func _process(_delta: float) -> void:
 			tip = challenge
 	if f.votes > 0:
 		tip = "复位已确认 1 / 2 · 队友请在 5 秒内按 R"
-	if f.tick < (35 if room.practice and f.reason in ["resume", "reset"] else 120) and f.reason != "start":
+	if f.tick < (35 if room.practice and f.reason in ["resume", "reset"] else 120) and f.reason not in ["start", "relay"]:
 		tip = Experience.reason(f.reason)
 		if f.has("trail") and f.reason == "miss":
 			tip = "偏离路线 · 沿箭头控速，已回到检查点"
 		if room.practice and f.reason in ["resume", "reset"]:
 			tip = "继续练习" if f.reason == "resume" else "已回到检查点"
 	cue.text = _ride_hint(tip) if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
-	feedback.text = (f.result[leg] if hints else "提示关闭") + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]
+	var status: String = f.result[leg] if hints else "提示关闭"
+	if rescue_bar.visible:
+		var left: int = Crank.FALL_TICKS - f.relay
+		rescue_bar.size.x = 668.0 * left / (Crank.FALL_TICKS - Crank.WARN_TICKS)
+		var foot := "左脚" if f.leg == 0 else "右脚"
+		var action := "等队友补踩" if not room.practice else "等待 AI 补踩"
+		if f.leg == leg:
+			action = ("松开再按 " if room.local_down else "快按 ") + ("RT" if pad else "空格")
+		status = "补踩恢复平衡" if f.leg == leg else "准备下一脚"
+		cue.text = "即将摔车  ·  %s接力  ·  %s  ·  %.1f 秒" % [foot, action, ceilf(left / 6.0) / 10.0]
+	elif f.reason == "relay" and f.relay < 0 and f.tick < 120:
+		cue.text = Experience.reason(f.reason)
+	elif hints and TurnGuide.Line.relay_due(f) and not f.air and f.braking == 0 and f.leg == leg:
+		cue.text = "接力快超时了 · 轻点 " + ("RT" if pad else "空格")
+	feedback.text = status + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]
 	if f.has("trail") or (room.practice and room.drill.mode != Drill.FULL):
-		feedback.text = (f.result[leg] if hints else "提示关闭") + "    ·    转把 %+.0f°    倾角 %+.0f°" % [rad_to_deg(f.steer), rad_to_deg(f.roll)]
+		feedback.text = status + "    ·    转把 %+.0f°    倾角 %+.0f°" % [rad_to_deg(f.steer), rad_to_deg(f.roll)]
 
 func _map_selection() -> void:
 	_label("选择地图", 157, 28)

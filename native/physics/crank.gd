@@ -2,6 +2,10 @@ extends RefCounted
 
 const Tuning = preload("res://physics/tuning.gd")
 const START := 0.68
+# Elapsed authority ticks since the last accepted stroke, including its power phase.
+const WARN_TICKS := 90
+const FALL_TICKS := WARN_TICKS + 42
+var relay := -1
 var cfg: Tuning
 var angle := START
 var omega := 0.0
@@ -59,6 +63,8 @@ func input(side: int, seq: int, value: float) -> void:
 	begin(side)
 
 func begin(side: int) -> void:
+	result[side] = "补踩成功" if relay >= WARN_TICKS else "有效发力"
+	relay = 0
 	pending = -1
 	active = side
 	streak += 1
@@ -66,7 +72,18 @@ func begin(side: int) -> void:
 	released = false
 	elapsed = 0
 	accepted[side] += 1
-	result[side] = "有效发力"
+
+func balance_step(suspended: bool) -> float:
+	if relay < 0:
+		return 0.0
+	# A planned stop can pause the handoff, never cancel an existing warning.
+	if not suspended or relay >= WARN_TICKS:
+		relay = mini(relay + 1, FALL_TICKS)
+	if relay < WARN_TICKS:
+		return 0.0
+	# Lean toward the weighted foot until the opposite foot takes over.
+	var severity := inverse_lerp(WARN_TICKS, FALL_TICKS, relay)
+	return (1.0 if next_leg() == 1 else -1.0) * lerpf(0.26, 0.86, severity)
 
 func advance(dt: float, speed: float, rear_load: float) -> float:
 	if pending >= 0:

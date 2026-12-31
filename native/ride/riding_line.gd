@@ -4,6 +4,14 @@ extends RefCounted
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 const Layout = preload("res://levels/park_layout.gd")
+const Crank = preload("res://physics/crank.gd")
+
+# Leave 300 ms for an input to arrive. At cruising speed tap, then freewheel.
+static func relay_due(f: Dictionary) -> bool:
+	return f.get("relay", -1) >= Crank.WARN_TICKS - 18 and f.active == -1
+
+static func pedal(f: Dictionary, side: int, pace: float) -> bool:
+	return f.leg == side and (f.speed < pace or relay_due(f))
 
 static func target(f: Dictionary, layout: Layout) -> Vector3:
 	if f.has("trail"):
@@ -38,10 +46,10 @@ static func command(f: Dictionary, side: int, layout: Layout, lead_stop := true)
 			pace = Challenges.pace(f)
 			stop = Challenges.brake(f)
 			load_bike = Challenges.crouch(f)
-		var push: bool = not stop and f.leg == side and (f.active == side or f.speed < pace)
+		var push := not stop and pedal(f, side, pace)
 		return {"lean":int(lean),"brake":int(stop),"pedal":1000 if push else 0,"crouch":int(load_bike)}
 	var brake: bool = lead_stop and f.gate==layout.gate_count and m > layout.wet_start + 3 and m < layout.wet_end - 1 and not f.wet_stop
 	var speed := 4.2 if f.gate < layout.gate_count else (6.0 if m < layout.wet_start + 2 else 9.5)
-	var pedal: bool = not brake and f.leg==side and (f.active==side or f.speed<speed)
-	return {"lean":int(lean),"brake":int(brake),"pedal":1000 if pedal else 0,
+	var push := not brake and pedal(f, side, speed)
+	return {"lean":int(lean),"brake":int(brake),"pedal":1000 if push else 0,
 		"crouch":int(m > layout.ramp_start - 4 and m < layout.lip - 1.5)}

@@ -186,6 +186,8 @@ func _process(_delta: float) -> void:
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),
 		"branch":room.sample.get("trail",{}).get("path",[]),
 		"cp":room.sample.get("cp",0), "falls":room.sample.get("falls",0),
+		"reason":room.sample.get("reason",""), "relay":room.sample.get("relay",-1),
+		"danger":room.sample.get("relay",-1) >= Pilot.Crank.WARN_TICKS,
 		"jumps":room.sample.get("jumps",0), "events":events, "landed":landed,
 		"votes":room.sample.get("votes",0), "wet":room.sample.get("wet_stop",false),
 		"braking": room.sample.get("braking", 0),

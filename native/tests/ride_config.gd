@@ -2,8 +2,8 @@ extends SceneTree
 const Room = preload("res://session.gd")
 const Config = Room.Config
 const Trial = preload("res://levels/fork_trial.gd")
-const RIDGE := "7cea178d1afd5db9b4aa0ad1f1d3d14fe3da963bcf2de653231b17f8f6af1000"
-const CUT := "2b979fe01af4a22418e6cc653889eb94737ac270fa42abc225f2b95467ef6c94"
+const RIDGE := "88ae6bba575622a184fb1be5fd19d488cf70273f2e166902e622f48e3c28df74"
+const CUT := "0a828faa813e51abe3a7e947889fa03802b461fbadbeec5220eb1a4c7b007fe1"
 var failed := false
 
 func check(ok: bool, label: String) -> void:
@@ -20,7 +20,7 @@ func run() -> void:
 	var original := room.config_id()
 	print("CONFIG ", original)
 	# Shared by both CI and the Mac suite. Update deliberately with rule/data revisions.
-	check(original == "f641fe8cad890cf3031fddf0ee217665bf6afc6a2ddbe360c046db3d6f99d78b", "Pine Ridge fixture")
+	check(original == "7ff49564c60eb8fb9442a9dee637eaaf78c5381c850e2900fe3f9d0dbdaa874b", "Pine Ridge fixture")
 	for shortcut in [false, true]:
 		room.route = Trial.build(shortcut)
 		var expected := CUT if shortcut else RIDGE

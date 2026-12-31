@@ -1,5 +1,15 @@
 # BigBike 开发交接
 
+## 限时接力
+
+基线 `8bd2f11`（PR #5 已合并），开工时 GitHub 开放 PR 为 0。独立玩法修订 `0.5.0-relay1`，协议 8，规则 2，Godot 4.5.1 Standard。双端同时升级，旧存档保留，练习与全程按新配置另计。
+
+- **判定**　[曲柄](native/physics/crank.gd)只在有效发力时重置 `relay`。房主 60 Hz 计时，首次踩踏前为 −1。第 90 帧开始危险，第 131 帧仍可补踩，第 132 帧[输入层](native/ride/ride_controls.gd)拒绝迟到踩踏，[关卡](native/ride/course_run.gd)记一次跌落并恢复检查点。双方合刹或双轮离地只冻结尚未进入危险的计时。练习暂停及长断暂停冻结物理。
+- **体验**　[车辆](native/physics/bike.gd)通过[操控模型](native/physics/handling.gd)逐渐向上一脚侧倾，补踩后平滑扶正。[面板](native/hud.gd)依据同一份快照显示红条、剩余秒数和接力脚。关提示保留警告。[领骑和 AI](native/ride/riding_line.gd)在滑行时距上一次有效发力达到 1.2 秒后安排轻踩。真人操作见[说明](native/README.md#限时接力)。
+- **首轮与修复**　初次沙箱导入报系统证书错误，授权后重新导入正常。规则升级引起三个配置样本变化，更新固定签名后重新验证。原 AI 与领骑回放长时间收脚会超时，改为限时轻踩，松岭、山路、林间桥及延迟回放恢复通过。边界测试起初按上一帧快照注入，实际晚一帧，现同时校验实时曲柄帧和快照。首次全量在 `window` 停车八秒重启失败，将过期拦截从裸曲柄移到房间输入层，保留原断言。首次窗口截图发现旧空踩文字会干扰警告，已覆盖并重新渲染。
+- **复测**　运行下方物理回归、源码与 Mac 包的 `--finish`。本机原始日志、截图和包位于 `builds/cadence.JKXwTRUx/`。Mac 源码 32 组回归、24 组帧率对照通过（`physics2.log`）。保留两次 Jolt 作业数上限警告。松岭源码和 Mac Release 同机 ENet 均通过，交换房主各完赛一次，双方各局只结算一次（`lan1.log`、`release-lan.log`）。新增[专项](native/tests/relay.gd)校验空等、错误输入、双向补救与过期复位，[双进程](tools/test_lan.py)验证客机补救后长按不换脚，两端得到同一次摔车。Mac 真实窗口 1280×720 复查右脚提示及车身倾斜（`relay.png`）。两平台 Release 源码摘要一致，Mac 本地签名，Windows 交叉导出。
+- **下一步**　按交付 SHA 查 Windows CI。实体双机用相同包交换房主和腿位，左脚先踩，右脚第一次见红条时补踩，下一次左脚不踩，核对共同复位及跌落数。再验林间桥木闸合刹、断桥落地和两条路线。真人反应、实体手柄、跨机延迟和真实外网未测。房主按输入生效帧判定，网络延时会压缩客机看到红条后的可用时间。
+
 ## [PR #5](https://github.com/p1ggy929/BigBike/pull/5) 复核 · V0.7 表现层
 
 审查基线 `6672a6d`，原提交 `8489104`。本轮在作者分支修复测试漏读倒计时、相位专项跨房间残留的重连凭据和后轮粒子位置。协议 7、房主物理、网络消息、关卡与正式倒计时均未修改。详见[复测记录](docs/qa/ride-presentation.md#pr-5-macos)。
@@ -73,7 +83,10 @@
 ```sh
 mkdir -p "$PWD/builds"
 export TMPDIR="$(mktemp -d "$PWD/builds/qa.XXXXXXXX")"
+export BB_QA_DIR="$TMPDIR"
 python3 tools/test_physics.py
+# 可选，打开原生窗口，截图保存到 BB_QA_DIR
+"$GODOT" --path native --fixed-fps 60 --resolution 1280x720 --log-file "$TMPDIR/relay.log" --script res://tests/relay.gd
 python3 tools/test_lan.py --app "$GODOT" --project native --finish
 python3 tools/test_lan.py --app "$GODOT" --project native --route forest
 python3 tools/test_lan.py --app "$GODOT" --project native --route forest-jump
@@ -83,8 +96,8 @@ macOS 如需复测基线导出包，在同一终端继续执行。
 
 ```sh
 export BB_OUT="$TMPDIR/out"
-tools/build.sh 0.5.0-02 Release both
-python3 tools/test_lan.py --app "$BB_OUT/0.5.0-02/Release/macos/BigBike.app/Contents/MacOS/BigBike" --finish
+tools/build.sh 0.5.0-relay1 Release both
+python3 tools/test_lan.py --app "$BB_OUT/0.5.0-relay1/Release/macos/BigBike.app/Contents/MacOS/BigBike" --finish
 ```
 
 Windows 对应的 PowerShell 命令如下。仅做源码验证可停在两项 Python 回归之后。
@@ -97,8 +110,8 @@ python tools/test_physics.py
 python tools/test_lan.py --app "$env:GODOT" --project native --finish
 python tools/test_lan.py --app "$env:GODOT" --project native --route forest
 python tools/test_lan.py --app "$env:GODOT" --project native --route forest-jump
-./tools/build.ps1 0.5.0-02 Release windows
-python tools/test_lan.py --app "$env:BB_OUT/0.5.0-02/Release/windows/BigBike.exe" --finish
+./tools/build.ps1 0.5.0-relay1 Release windows
+python tools/test_lan.py --app "$env:BB_OUT/0.5.0-relay1/Release/windows/BigBike.exe" --finish
 ```
 
 ## 历史证据与缺口 · 0.4.0-10

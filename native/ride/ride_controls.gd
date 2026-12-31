@@ -15,6 +15,10 @@ func apply(bike: Bike, player: int, seat: int, action: String, value: int, seq: 
 	if side < 0 or side > 1:
 		return
 	if action == "pedal":
+		# Inputs drain before CourseRun evaluates the completed physics step.
+		# A late press must not erase a fall that is already due.
+		if bike.crank.relay >= Bike.Crank.FALL_TICKS:
+			return
 		if value < 0 or value > 1000 or seq <= bike.crank.serial[side]:
 			return
 		bike.crank.input(side, seq, value / 1000.0)

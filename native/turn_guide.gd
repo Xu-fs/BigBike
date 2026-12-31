@@ -41,14 +41,16 @@ static func target(f: Dictionary, course: Layout) -> float:
 	return Line.steer(f, course)
 
 static func coast(f: Dictionary, course: Layout) -> bool:
+	if Line.relay_due(f):
+		return false
 	if f.has("trail") and f.trail.route == Forest.ID:
 		var phase := Challenges.phase(f)
 		if phase in [&"approach",&"load",&"release",&"sprint"]:
 			return false
-		return f.active == -1 and f.pending == -1 and f.speed >= Challenges.pace(f)
+		return f.pending == -1 and f.speed >= Challenges.pace(f)
 	if f.has("trail") and f.trail.segment == &"jump":
 		return false
-	return f.gate < course.gate_count and f.active == -1 and f.pending == -1 and f.speed >= COAST_SPEED
+	return f.gate < course.gate_count and f.pending == -1 and f.speed >= COAST_SPEED
 
 static func instruction(error: float, previous: int) -> int:
 	# Hysteresis suppresses rapid alternating prompts around the target.

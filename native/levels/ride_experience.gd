@@ -56,6 +56,7 @@ static func turn(route: Route, layout: Layout, f: Dictionary) -> Dictionary:
 
 static func reason(cause: String) -> String:
 	match cause:
+		"relay": return "接力超时摔车 · 已回到检查点，左脚先踩"
 		"timber": return "撞上木闸 · 观察红灯并合力制动"
 		"gap": return "断桥飞跃失败 · 提前加速并在坡唇松开下压"
 		"fall": return "失去平衡或跌离路面 · 减速并保持车身稳定"

@@ -9,7 +9,7 @@ var radius := 0.0
 var sliding := false
 var lateral := 0.0
 
-func step(cfg: Tuning, dt: float, speed: float, drift: float, grip: float) -> void:
+func step(cfg: Tuning, dt: float, speed: float, drift: float, grip: float, imbalance := 0.0) -> void:
 	var v := absf(speed)
 	var demand := float(lean_keys[0]) - float(lean_keys[1])
 	var slow := 1.0 - smoothstep(0, 4, v)
@@ -28,6 +28,9 @@ func step(cfg: Tuning, dt: float, speed: float, drift: float, grip: float) -> vo
 	if cfg.assist == 0:
 		lean_limit += 0.47*slow
 	target = clampf(target, -lean_limit, lean_limit)
+	if imbalance != 0:
+		# Keep the rescue window usable even when already leaning into a turn.
+		target = clampf(target + imbalance, -0.86, 0.86)
 	var stiffness := 10.0 + slow * (cfg.assist * 3.0 - 4.0)
 	roll_rate += dt * (stiffness*stiffness*(target-roll) - 1.8*stiffness*roll_rate)
 	roll += roll_rate * dt

@@ -58,6 +58,9 @@ func advance(bike: Bike) -> String:
 	for player in 2:
 		if votes[player] <= bike.frames:
 			votes[player] = 0
+	if bike.crank.relay >= Bike.Crank.FALL_TICKS:
+		falls += 1
+		return "relay"
 	if (not trail and bike.position.y < -1.4) or bike.basis.y.y < 0.43 or absf(bike.handling.roll) > 0.95:
 		falls += 1
 		return "fall"

@@ -498,6 +498,33 @@ def experience_only(a,b):
     print('PASS actual ENet finish, local records and replay with terminal fixture')
 
 
+def relay_pair(host, guest):
+    # Host is already in a fresh lobby. The remote player must rescue the bike.
+    guest.send('join 127.0.0.1')
+    guest.wait(state=2)
+    pair = host, guest
+    for side, player in enumerate(pair, 1):
+        player.send(f'seat {side}')
+    for player in pair:
+        player.wait(role=[1, 2])
+        player.send('ready')
+    for player in pair:
+        player.wait(state=4, attempt=1, relay=-1)
+    host.send('key 1')
+    for player in pair:
+        warning = player.wait(danger=True, next=1, valid=[1, 0])
+        assert 90 <= warning['relay'] < 132, warning
+    guest.send('key 1')
+    for player in pair:
+        player.wait(attempt=1, valid=[1, 1], danger=False, falls=0)
+    for player in pair:
+        player.wait(danger=True, next=0, valid=[1, 1])
+    for player in pair:
+        player.wait(attempt=2, reason='relay', falls=1, valid=[0, 0], relay=-1, settled=0)
+        player.send('key 0')
+    print('PASS ENet relay warning, guest rescue, held keys, shared fall and reset')
+
+
 def suite(a,b,c):
     if args.experience_only:
         experience_only(a,b)
@@ -584,6 +611,7 @@ def suite(a,b,c):
     b.send('host')
     b.wait(state=2)
     print('PASS invalid address, timeout, retry, host exit, cancellation, repeated input, focus loss')
+    relay_pair(b, a)
 
 
 with tempfile.TemporaryDirectory() as root:

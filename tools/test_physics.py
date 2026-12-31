@@ -26,6 +26,7 @@ def run(folder, name, fps=60):
     if result.returncode or 'ERROR:' in data or 'FAIL ' in data:
         raise RuntimeError(data[-2400:])
     markers = {
+        'relay': 'relay checks finished',
         'desktop_input': 'desktop input checks finished',
         'turn_guide': 'guide checks finished',
         'ride_config': 'ride config checks finished',
@@ -100,7 +101,7 @@ if __name__ == '__main__':
                         '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
-                     'course_modules', 'ride_config', 'rejoin', 'practice', 'practice_records',
+                     'course_modules', 'ride_config', 'rejoin', 'relay', 'practice', 'practice_records',
                      'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles', 'forest_environment', 'forest_gameplay', 'ride_experience',
                      'rider_rig', 'ride_presentation'):
             run(Path(work), test)

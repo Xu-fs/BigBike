@@ -1,6 +1,6 @@
 # BigBike 双平台开发 Prompt 手册
 
-**原测试构建 `0.5.0-02` 使用协议 6，[第四阶段源码](docs/qa/forest-experience.md)使用协议 7。** 已完成 [V0.5-02 木闸和双路线](docs/qa/V0.5-02.md)，下一步 V0.5-03。继续补 [V0.4.1 实体双机](docs/qa/V0.4.1-05.md)与[测试山路](docs/qa/V0.4.2-05.md)的实测证据。历史见[更新日志](CHANGELOG.md)。
+**原测试构建 `0.5.0-02` 使用协议 6，[第四阶段源码](docs/qa/forest-experience.md)使用协议 7，当前[限时接力](native/README.md#限时接力)构建 `0.5.0-relay1` 使用协议 8。** 已完成 [V0.5-02 木闸和双路线](docs/qa/V0.5-02.md)，下一步 V0.5-03。继续补 [V0.4.1 实体双机](docs/qa/V0.4.1-05.md)与[测试山路](docs/qa/V0.4.2-05.md)的实测证据。历史见[更新日志](CHANGELOG.md)。
 
 ## 使用方法
 

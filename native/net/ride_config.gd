@@ -5,7 +5,7 @@ const Layout = preload("res://levels/park_layout.gd")
 const Tuning = preload("res://physics/tuning.gd")
 const CourseRun = preload("res://ride/course_run.gd")
 # Increment when physics or rule semantics change without changing exported data.
-const RULES := 1
+const RULES := 2
 const MISMATCH := "赛道或物理配置不一致，请核对地图与参数后重新入房"
 
 static func signature(course: Layout, cfg: Tuning, rules := RULES) -> String:
@@ -21,5 +21,6 @@ static func signature(course: Layout, cfg: Tuning, rules := RULES) -> String:
 		if field.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and field.usage & PROPERTY_USAGE_STORAGE:
 			if field.name != "assist":
 				tuning[field.name] = cfg.get(field.name)
-	var data := [rules, Engine.physics_ticks_per_second, CourseRun.VOTE_TICKS, road, tuning]
+	var data := [rules, Engine.physics_ticks_per_second, CourseRun.VOTE_TICKS,
+		CourseRun.Bike.Crank.WARN_TICKS, CourseRun.Bike.Crank.FALL_TICKS, road, tuning]
 	return Encoding.digest(data)

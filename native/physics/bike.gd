@@ -75,7 +75,9 @@ func _physics_process(dt: float) -> void:
 	var side := forward.cross(Vector3.UP).normalized()
 	var load_sum: float = loads[0] + loads[1]
 	var grip: float = caps[0] + caps[1]
-	handling.step(cfg, dt, speed, linear_velocity.dot(side), grip)
+	var airborne := frames > 2 and load_sum == 0
+	var imbalance := crank.balance_step(airborne or brakes.count(true) == 2)
+	handling.step(cfg, dt, speed, linear_velocity.dot(side), grip, imbalance)
 	var drive := crank.advance(dt, speed, loads[1])
 	if load_sum > 0:
 		var braking := brakes.count(true)
@@ -116,7 +118,7 @@ func snapshot() -> Dictionary:
 		"heading": rotation.y, "roll": handling.roll, "steer": handling.steer,
 		"surface": surfaces[1], "braking": brakes.count(true),
 		"radius": handling.radius, "sliding": handling.sliding,
-		"pending": crank.pending,
+		"pending": crank.pending, "relay": crank.relay,
 		"angle": crank.angle, "rpm": 0.0 if freeze else crank.omega * 60 / TAU,
 		"spin": wheel_angle, "loads": loads.duplicate(), "points": points.duplicate(),
 		"leg": crank.next_leg(), "active": crank.active,

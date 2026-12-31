@@ -62,6 +62,7 @@ func run() -> void:
 	hud._process(0)
 	var cp := initial.duplicate(true)
 	cp.cp = 1
+	cp.relay = 105
 	cp.experience = PackedInt32Array([600,600])
 	room.sample = cp
 	var payload := room._motion_payload()
@@ -74,11 +75,14 @@ func run() -> void:
 	guest.playback.clear(cp.attempt)
 	guest._motion(payload)
 	check(guest.sample.get("experience") == cp.experience,"guest decodes synchronized timing")
+	check(guest.sample.relay == 105, "relay clock survives compact motion")
 	guest.free()
 	hud._process(0)
 	check("检查点" in hud.toast.text and hud.toast.modulate.a == 1.0, "checkpoint animation starts")
 	await snap("checkpoint")
+	check(hud.rescue_bar.visible and "左脚" in hud.cue.text and "空格" in hud.cue.text, "rescue overrides course cues")
 	var retry := cp.duplicate(true)
+	retry.relay = -1
 	retry.attempt += 1
 	retry.reason = "gap"
 	room.sample = retry
