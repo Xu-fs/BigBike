@@ -157,7 +157,12 @@ func run() -> void:
 	print("ride presentation checks finished")
 	game.queue_free()
 	await process_frame
-	await process_frame
+	# Fixed-FPS headless frames can finish before the audio thread has mixed
+	# the stopped players. Allow real audio buffers to drain before quitting.
+	var deadline := Time.get_ticks_msec() + 120
+	while Time.get_ticks_msec() < deadline:
+		OS.delay_msec(5)
+		await process_frame
 	quit(int(failed))
 
 func record_mix(p: Presentation, at: Vector3, frame: Dictionary) -> void:

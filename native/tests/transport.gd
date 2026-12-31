@@ -56,10 +56,17 @@ func run() -> void:
 	check(guest.playback.frames.is_empty() and guest.sample.is_empty(),"teleport")
 	var finish := host.snapshot()
 	finish.attempt = 2
+	guest._critical(6, "start", finish.duplicate(true))
 	finish.done = true
 	for i in 10:
 		guest._critical(7,"finish",finish)
 	check(guest.settlements==1 and guest.sample.done,"duplicate finish")
+	guest._critical(8, "finish", finish)
+	var late := finish.duplicate(true)
+	late.tick += 1
+	late.done = false
+	guest._motion(late)
+	check(guest.settlements == 1 and guest.sample.done, "same tick finish is final even with new event ids")
 	print("attempts=",host.bike.crank.attempts," held=",host.bike.crank.held," mid_deg=",rad_to_deg(middle.angle)," settlements=",guest.settlements)
 	guest.free()
 	host.free()

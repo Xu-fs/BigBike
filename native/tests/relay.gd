@@ -76,6 +76,12 @@ func run() -> void:
 	for i in 160:
 		await physics_frame
 	check(room.attempt == 2 and room.sample.leg == 0 and room.settlements == 0, "only one fall")
+	check(room.run.team_result(room.bike.crank) == {"left":2,"right":1,"best":2,"retries":1},
+		"retain totals and best chain after a miss and a fall")
+	room._apply(1, "pedal", 1000, 1, 2)
+	room.spawn("reset")
+	check(room.run.team_result(room.bike.crank) == {"left":3,"right":1,"best":2,"retries":2},
+		"manual reset preserves best and starts a fresh chain")
 	var crank := Crank.new(room.tuning)
 	crank.input(0, 1, 1)
 	for i in 180:

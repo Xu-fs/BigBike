@@ -3,6 +3,7 @@ extends SceneTree
 const Experience = preload("res://levels/ride_experience.gd")
 const Room = preload("res://session.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
+const Coach = preload("res://ride/ride_coach.gd")
 var failed := false
 
 func _initialize() -> void:
@@ -22,6 +23,62 @@ func snap(name: String) -> void:
 	var path := OS.get_environment("BB_QA_DIR")
 	if path.is_absolute_path():
 		check(root.get_texture().get_image().save_png(path.path_join(name+".png")) == OK, name)
+
+func lessons(initial: Dictionary, layout: Coach.Layout) -> void:
+	# Host on the right. Player indices and crank indices are deliberately opposite.
+	var coach := Coach.new()
+	var f := initial.duplicate(true)
+	coach.observe(f.duplicate(true),layout,1,0)
+	check(coach.hint(f,1,false,true,false).is_empty(), "right foot waits for left")
+	f.leg = 1
+	check("RT" in coach.hint(f,1,false,true,false), "right trigger hint")
+	for i in 3:
+		f.tick += 1
+		f.valid[1] += 1
+		f.down[0] = true
+		coach.observe(f.duplicate(true),layout,1,0)
+		coach.observe(f.duplicate(true),layout,1,0)
+		check("松开" in coach.hint(f,1,true,false,false), "release after power stroke")
+		f.tick += 1
+		f.down[0] = false
+		coach.observe(f.duplicate(true),layout,1,0)
+		check(coach.hint(f,1,false,true,false).is_empty() == (i == 2), "fade after three distinct strokes")
+	check(coach.hint(f,1,true,true,false).is_empty(), "release mastered")
+	for i in 2:
+		f.attempt += 1
+		f.reason = "relay"
+		coach.observe(f.duplicate(true),layout,1,0)
+		check(coach.hint(f,1,false,true,false).is_empty() == (i == 0), "repeat failure restores help")
+	f.trail.segment = &"creek"
+	f.speed = 6.0
+	for i in 2:
+		f.tick += 1
+		f.braking = 0
+		coach.observe(f.duplicate(true),layout,1,0)
+		check("LT" in coach.hint(f,1,false,true,false), "both brake on wet bridge")
+		f.tick += 1
+		f.braking = 2
+		coach.observe(f.duplicate(true),layout,1,0)
+	check(coach.hint(f,1,false,true,false).is_empty(), "braking mastered")
+	f.braking = 0
+	f.trail.segment = Forest.SHORT
+	for i in 2:
+		f.tick += 1
+		f.trail.s = Forest.LIP - 4.0
+		f.crouching = 2
+		f.compression = 0.075
+		coach.observe(f.duplicate(true),layout,1,0)
+		check("蓄力 W" in coach.hint(f,1,false,false,false), "preload cue")
+		f.tick += 1
+		f.trail.s = Forest.LIP - 1.0
+		f.crouching = 0
+		coach.observe(f.duplicate(true),layout,1,0)
+		check("松开 A" in coach.hint(f,1,false,true,false), "unload cue")
+		f.tick += 1
+		f.trail.s = Forest.DECK + 2
+		f.jumps += 1
+		coach.observe(f.duplicate(true),layout,1,0)
+	check(coach.successes[Coach.UNLOAD] == 2, "landed after unloading twice")
 
 func run() -> void:
 	change_scene_to_file("res://levels/forest_bridge/forest_bridge.tscn")
@@ -48,6 +105,7 @@ func run() -> void:
 	check(room.state == Room.State.RUNNING and not current_scene.intro_active, "intro never delays authority")
 	room.bike.freeze = true
 	var initial := room.snapshot()
+	lessons(initial, room.layout)
 	check(Experience.remaining(room.layout,initial) > 900, "forest remaining distance")
 	var course := Forest.build()
 	var cue_count := 0
@@ -60,12 +118,20 @@ func run() -> void:
 			sides[turn.left] = true
 	check(cue_count > 20 and sides.size() == 2,"lookahead finds both turn directions")
 	hud._process(0)
+	hud._process(0.15)
+	check("左脚" in hud.marker.caption.text and "空格" in hud.marker.caption.text, "local marker matches leg")
+	await snap("pedal")
+	hud.hints = false
+	hud._process(0)
+	check(not hud.marker.visible, "hide local teaching independently of physics")
+	hud.hints = true
 	var cp := initial.duplicate(true)
 	cp.cp = 1
 	cp.relay = 105
 	cp.experience = PackedInt32Array([600,600])
 	room.sample = cp
 	var payload := room._motion_payload()
+	check(not payload.has("relay") and room.sample.relay == 105, "counter packing leaves authority intact")
 	check(not payload.has("experience") and not payload.has("velocity") and payload.trail.back() == cp.experience, "compact trail wire format")
 	var guest := Room.new()
 	guest.route = room.route
@@ -74,6 +140,8 @@ func run() -> void:
 	guest.attempt = cp.attempt
 	guest.playback.clear(cp.attempt)
 	guest._motion(payload)
+	for key in Room.TRAIL_COUNTERS:
+		check(guest.sample[key] == cp[key], "counter round trip " + key)
 	check(guest.sample.get("experience") == cp.experience,"guest decodes synchronized timing")
 	check(guest.sample.relay == 105, "relay clock survives compact motion")
 	guest.free()
@@ -90,6 +158,7 @@ func run() -> void:
 	check("断桥" in hud.toast.text,"failure reason displayed")
 	var final := retry.duplicate(true)
 	final.done = true
+	final.team = {"left":93,"right":91,"best":38,"retries":2}
 	final.cp = 6
 	final.experience = PackedInt32Array([4200,600,1200,1800,2400,3000,3600,4200])
 	final.trail.path = [&"camp",&"rise",&"bends",&"logs",&"gate",&"creek",&"summit"]
@@ -98,6 +167,7 @@ func run() -> void:
 	hud._process(0)
 	hud._process(0)
 	check(hud.finish_drawn and is_instance_valid(hud.finish_panel),"settlement built once")
+	check("38 脚" in hud.team_line.text and "2 次" in hud.team_line.text,"team result rendered")
 	var revision := Experience.record_revision(room.config_id(),final,true)
 	hud.race_records.open(room.layout, revision)
 	var best: Dictionary = hud.race_records.lookup(Room.Drill.FULL,1,room.assist)
@@ -108,6 +178,7 @@ func run() -> void:
 	check(Experience.record_revision(room.config_id(),final,false) != revision,"separate cooperative records")
 	await snap("settlement")
 	room.quick_replay()
+	check(hud.coach.previous.is_empty() and room.run.retries == 0, "clean tutorial and counters on replay")
 	check(room.state == Room.State.COUNTDOWN and room.run.ride_ticks == 0 and room.seats == [1,2], "practice quick replay")
 	room.leave()
 	hud._switch_map()

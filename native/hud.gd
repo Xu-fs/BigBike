@@ -2,6 +2,14 @@ extends CanvasLayer
 
 const Room = preload("res://session.gd")
 const Crank = Room.Bike.Crank
+const Coach = preload("res://ride/ride_coach.gd")
+const PedalMarker = preload("res://pedal_marker.gd")
+var coach := Coach.new()
+var marker: PedalMarker
+var team_line: Label
+var _turn_prediction := {}
+var _turn_tick := -1
+var _turn_segment := &""
 const Drill = preload("res://ride/practice_drill.gd")
 const ORANGE := Color("ff712d")
 const WHITE := Color("f5faf7")
@@ -311,6 +319,7 @@ func _rebuild() -> void:
 		_dashboard()
 		return
 	if room.state == Room.State.HOME or (room.state == Room.State.COUNTDOWN and not room.paused):
+		coach = Coach.new()
 		observed_cp = -1
 		observed_attempt = -1
 		finish_drawn = false
@@ -394,6 +403,9 @@ func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 
 func _dashboard() -> void:
 	var side := room.seats[room.local_index()]
+	_turn_tick = -1
+	marker = PedalMarker.new()
+	content.add_child(marker)
 	_bar(Vector2(28,26),Vector2(557,112),Color("0a1c23eb"))
 	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
 	var title: String = Drill.TITLES[room.drill.mode] if room.practice else room.layout.title
@@ -446,18 +458,29 @@ func _process(_delta: float) -> void:
 		leave_button.text = "离开房间"
 	var f := room.sample
 	var full := not room.practice or room.drill.mode == Drill.FULL
-	if not finish_drawn:
-		pace_bg.visible = full
+	if f.done:
+		_show_result(f, full)
+		return
+	pace_bg.visible = full
 	if full:
 		_update_experience(f)
-	minimap.visible = (f.has("trail") or f.gate < room.layout.gate_count) and hints and not f.done
+	minimap.visible = (f.has("trail") or f.gate < room.layout.gate_count) and hints
 	minimap.frame = f
 	minimap.queue_redraw()
 	var leg := room.seats[room.local_index()]-1
-	rescue_bar.visible = not f.done and f.relay >= Crank.WARN_TICKS
+	coach.observe(f, room.layout, leg, room.local_index())
+	var coast := TurnGuide.coast(f, room.layout)
+	if not hints or f.relay >= Crank.WARN_TICKS or room.waiting_for_restart:
+		marker.hide()
+		marker.modulate.a = 0.0
+	else:
+		var lesson := coach.hint(f, leg, room.local_down, pad, coast)
+		marker.update_marker(get_parent().camera, get_parent().get_node("Rider").bike.pedals[leg],
+			leg, COLORS[leg+1], lesson, _delta)
+	rescue_bar.visible = f.relay >= Crank.WARN_TICKS
 	cue.add_theme_color_override("font_color", rescue_bar.color if rescue_bar.visible else COLORS[leg+1])
 	var turn_drill := room.practice and room.drill.mode == Drill.TURN
-	turn_guide.visible = minimap.visible and not f.done and (room.drill.mode == Drill.FULL or turn_drill)
+	turn_guide.visible = minimap.visible and (room.drill.mode == Drill.FULL or turn_drill)
 	if turn_guide.visible:
 		turn_guide.update_hint(f, room.layout, leg, pad, room.practice, turn_drill, room.assist == 2)
 	var waiting: bool = f.ack[room.local_index()] < room.local_seq
@@ -465,15 +488,6 @@ func _process(_delta: float) -> void:
 	net_status.text = "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms" % [key, "传输中" if waiting else "已收到",f.valid[leg],room.clock.rtt]
 	if room.practice:
 		net_status.text = "单人练习    我 %s · 有效 %d 次      AI %s · 有效 %d 次" % [key, f.valid[leg], "踩踏" if f.down[1] else "松开", f.valid[1-leg]]
-		if f.done:
-			net_status.text = "本轮未通过    ·    个人纪录未改变"
-			if room.drill.mode == Drill.FULL or room.drill.passed:
-				var record := room.records.lookup(room.drill.mode, leg+1, room.assist)
-				net_status.text = room.records.comparison(room.drill.ticks)
-				if record and not room.records.error and record.wins > 1:
-					net_status.text += "    ·    最佳 %.2f 秒    ·    首次 %.2f 秒" % [record.best / 60.0, record.first / 60.0]
-				elif record and not room.records.error:
-					net_status.text += "    ·    已保存%s成绩，下次挑战个人最佳" % ROLE[leg+1]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := _ride_hint(Guide.section(room.layout, f.gate, m, f.wet_stop))
@@ -497,27 +511,8 @@ func _process(_delta: float) -> void:
 			route.text = "%s    ·    %.1f 秒" % [prompt, elapsed]
 			meter.size.x = 557 * room.drill.progress(f, room.layout)
 			minimap.visible = hints and room.drill.mode == Drill.TURN
-			if f.done:
-				_show_result(f, false)
-				cue.text = ("专项完成" if room.drill.passed else "再试一次") + "    ·    %.2f 秒" % elapsed
-				feedback.text = _ride_hint(room.drill.result)
-				controls.text = "A 再练一次    B 退出练习" if pad else "Enter 再练一次    Esc 退出练习"
-				route.text = "本轮有效踩踏 %d 次    ·    跌落 %d 次" % [f.valid[leg], f.falls]
-				return
 	if pad:
 		controls.text = "RT 踩踏   左摇杆压弯   LT 刹车   A 下压   Y 复位   X 提示   Start " + ("暂停" if room.practice else "退出")
-	if f.done:
-		_show_result(f, true)
-		cue.text = "到达终点！   左腿 %d 次    右腿 %d 次" % f.valid
-		if room.practice:
-			cue.text += "    ·    %.2f 秒" % (room.drill.ticks / 60.0)
-			controls.text = "A 再练一次    B 退出练习" if pad else "Enter 再练一次    Esc 退出练习"
-		feedback.text = "湿木板刹停 %s    跳台落地 %d 次    跌落 %d 次" % ["完成" if f.wet_stop else "未完成",f.jumps,f.falls]
-		if f.has("trail"):
-			feedback.text = "已完成山路    ·    CP %02d    ·    跌落 %d 次" % [f.cp,f.falls]
-			if f.trail.route == Forest.ID:
-				cue.text += "    ·    " + ("断桥捷径" if Forest.SHORT in f.trail.path else "缓坡绕行")
-		return
 	var tip := "等队友踩下" if f.leg != leg else "轮到你 · 按住空格或右扳机"
 	if room.practice and f.leg != leg:
 		tip = "AI 正在发力 · 准备接力" if f.active == 1-leg else "AI 滑行控速 · 保持方向"
@@ -529,7 +524,7 @@ func _process(_delta: float) -> void:
 		tip = "松开，准备下一脚"
 	if not room.local_down and f.leg != leg and room.predict_leg(room.host_time())==leg:
 		tip = "即将换脚 · 可以提前按下"
-	if turn_guide.visible and TurnGuide.coast(f, room.layout):
+	if turn_guide.visible and coast:
 		tip = "弯道控速 · 松开踏板，先滑行到约 15 km/h"
 	if f.air:
 		tip = "腾空 · 等待轮胎接地"
@@ -560,7 +555,12 @@ func _process(_delta: float) -> void:
 			tip = "继续练习" if f.reason == "resume" else "已回到检查点"
 	cue.text = _ride_hint(tip) if hints or f.votes > 0 else "有效踩踏    %d 次" % f.valid[leg]
 	var status: String = f.result[leg] if hints else "提示关闭"
-	if rescue_bar.visible:
+	if room.waiting_for_restart:
+		var key_name := "RT" if pad else "空格"
+		cue.text = ("松开 %s，让 AI 起步" if room.local_down else "轻点 %s，让 AI 重新起步") % key_name
+		controls.text = "RT 重新起步    Start 暂停    X 提示" if pad else "空格 重新起步    Esc 暂停    H 提示"
+		status = "接力超时 · 已回到检查点"
+	elif rescue_bar.visible:
 		var left: int = Crank.FALL_TICKS - f.relay
 		rescue_bar.size.x = 668.0 * left / (Crank.FALL_TICKS - Crank.WARN_TICKS)
 		var foot := "左脚" if f.leg == 0 else "右脚"
@@ -572,7 +572,7 @@ func _process(_delta: float) -> void:
 	elif f.reason == "relay" and f.relay < 0 and f.tick < 120:
 		cue.text = Experience.reason(f.reason)
 	elif hints and TurnGuide.Line.relay_due(f) and not f.air and f.braking == 0 and f.leg == leg:
-		cue.text = "接力快超时了 · 轻点 " + ("RT" if pad else "空格")
+		cue.text = ("接力快超时了 · 松开再按 " if room.local_down else "接力快超时了 · 轻点 ") + ("RT" if pad else "空格")
 	feedback.text = status + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]
 	if f.has("trail") or (room.practice and room.drill.mode != Drill.FULL):
 		feedback.text = status + "    ·    转把 %+.0f°    倾角 %+.0f°" % [rad_to_deg(f.steer), rad_to_deg(f.roll)]
@@ -633,7 +633,17 @@ func _update_experience(f: Dictionary) -> void:
 	var last := int(splits.back()) if not splits.is_empty() else 0
 	var dist := Experience.remaining(room.layout, f)
 	pace.text = "剩余约 %d m   ·   %s   |   本段 %s" % [ceili(dist), Experience.time_text(elapsed), Experience.time_text(elapsed-last)]
-	var prediction := Experience.turn(room.route,room.layout,f) if hints else {}
+	# Route lookahead samples several curves. Reuse it between 10 Hz updates,
+	# invalidating immediately on a new segment, attempt, or toggle.
+	var segment: StringName = f.trail.segment if f.has("trail") else &""
+	if not hints or f.done:
+		_turn_tick = -1
+		_turn_prediction = {}
+	elif _turn_tick < 0 or observed_attempt != f.attempt or _turn_segment != segment or f.tick - _turn_tick >= 6:
+		_turn_prediction = Experience.turn(room.route,room.layout,f)
+		_turn_tick = f.tick
+		_turn_segment = segment
+	var prediction := _turn_prediction
 	warning.text = ""
 	if not prediction.is_empty():
 		warning.text = "%s %s   ·   %s" % ["前方" if prediction.distance > 0 else "当前", ("左" if prediction.left else "右")+("急弯" if prediction.sharp else "弯道"), "%d m · 提前减速" % ceili(prediction.distance) if prediction.distance > 0 else "保持控速"]
@@ -685,15 +695,17 @@ func _show_result(f: Dictionary, full: bool) -> void:
 	_label(name if full else Drill.TITLES[room.drill.mode],166,18,GREY,336)
 	_label(Experience.time_text(ticks),199,47,Color("9df6d0") if passed else ORANGE,336)
 	_label(result if not result.is_empty() else "本轮用时",260,18,WHITE,336)
-	_label("左腿 %d 次   ·   右腿 %d 次   ·   跌落 %d 次   ·   跳跃 %d 次" % [f.valid[0],f.valid[1],f.falls,f.jumps],302,17,GREY,336)
 	if full:
-		_label("分段成绩",349,20,WHITE,336)
+		team_line = _label("最长连续交替  %d 脚      共同重试  %d 次" % [f.team.best, f.team.retries],298,20,WHITE,336)
+		_label("全程左脚 %d 次   ·   右脚 %d 次   ·   跌落 %d 次   ·   跳跃 %d 次" % [f.team.left,f.team.right,f.falls,f.jumps],331,16,GREY,336)
+		_label("分段成绩",365,18,WHITE,336)
 		var splits := Experience.split_text(Array(data).slice(1))
 		for i in mini(splits.size(), 8):
 			var col := i % 4
 			var row := int(i/4)
-			_label("%s  %s" % ["终点" if i == splits.size()-1 else "CP%02d" % (i+1),splits[i]],386+row*42,16,WHITE,336+col*155)
+			_label("%s  %s" % ["终点" if i == splits.size()-1 else "CP%02d" % (i+1),splits[i]],397+row*34,16,WHITE,336+col*155)
 	else:
+		_label("本轮左脚 %d 次   ·   右脚 %d 次" % f.valid,302,17,GREY,336)
 		_label(_ride_hint(room.drill.result),367,18,WHITE,336)
 	finish_vote = _label(("即刻开始下一轮" if full else "返回练习准备页") if room.practice else "两人确认后开始下一轮",475,17,GREY,336)
 	replay = _button("再次挑战" if full else "再练一次",518,room.quick_replay if full else room.repeat_practice,true,336,380)

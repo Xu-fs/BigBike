@@ -218,6 +218,11 @@ def lap(a, b, side):
             assert s['gate']==24 and s['landed'] and s['jumps']>=1 and s['wet'] and s['falls']==1
             assert s['attempt']==3 and s['cp']==4 and min(s['valid'])>1
         assert runs[0]['valid']==runs[1]['valid']
+        team = runs[0]['team']
+        assert team == runs[1]['team'] and team['retries'] == 2 and team['best'] > 1, runs
+        assert team['left'] > runs[0]['valid'][0] and team['right'] > runs[0]['valid'][1], runs
+        assert runs[0]['experience'] == runs[1]['experience'], runs
+        print('PASS shared totals across reset and fall', team)
         a.send('finish_again')
         a.wait(settled=1)
         time.sleep(.2)
@@ -451,6 +456,9 @@ def mountain(a, b):
         for player in (a, b):
             assert player.wait(done=True)['jumps'] > 0
     ends = [player.wait(done=True)['experience'] for player in (a,b)]
+    teams = [player.wait(done=True)['team'] for player in (a,b)]
+    assert teams[0] == teams[1] and teams[0]['retries'] == 1 and teams[0]['best'] > 1, teams
+    print('PASS shared route totals, reconnect excluded', teams[0])
     assert ends[0] == ends[1] and len(ends[0]) == len(path)+1, ends
     assert ends[0][0] == ends[0][-1] and all(x < y for x,y in zip(ends[0][1:],ends[0][2:])), ends
     print('PASS native route',args.route,'reset, rejoin, checkpoints, single finish, synchronized splits',ends[0])
@@ -471,6 +479,7 @@ def rematch(a,b,attempt):
     for player in (a,b):
         state = player.wait(state=4, attempt=attempt, cp=0, done=False)
         assert state['experience'][0] < 180, state
+        assert not state['team'], state
     print('PASS two-party rematch, same seats, new timer')
 
 
@@ -484,14 +493,15 @@ def experience_only(a,b):
     for player in (a,b):
         player.wait(role=[1,2])
         player.send('ready')
-    # The start snapshot already occupies tick 0. Injecting a finish before
-    # physics advances would give playback a duplicate tick on the guest.
+    # Exercise records after both peers have started riding. The same-tick
+    # start/finish ordering is covered deterministically by transport.gd.
     for player in (a,b):
         player.wait(state=4, attempt=1, min_tick=1)
     a.send('test_finish')
     for player in (a,b):
         state = player.wait(done=True,settled=1)
         assert state['experience'] == [600,600], state
+        assert state['team'] == dict(left=0, right=0, best=0, retries=0), state
     a.send('finish_again')
     time.sleep(.2)
     for player in (a,b):

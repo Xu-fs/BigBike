@@ -19,6 +19,7 @@ const Records = preload("res://ride/practice_records.gd")
 var records := Records.new()
 var drill := Drill.new()
 var practice := false
+var waiting_for_restart := false
 var _paused_velocity := Vector3.ZERO
 var _paused_spin := Vector3.ZERO
 var controls := RideControls.new()
@@ -131,6 +132,7 @@ func _reset_room() -> void:
 	if server:
 		resume_key = ""
 	practice = false
+	waiting_for_restart = false
 	drill = Drill.new()
 	paused = false
 	reserve_until = 0
@@ -384,7 +386,16 @@ func act(action: String, value := 0) -> void:
 				outgoing += 1
 				_request.rpc_id(1, action, value, outgoing, attempt, assist)
 			return
-		if action in Inputs.ACTIONS and not run.finished:
+		if waiting_for_restart:
+			# The restart tap must never become a premature right-foot stroke.
+			if action == "pedal":
+				if local_down and value == 0:
+					waiting_for_restart = false
+					bike.freeze = false
+					bike.set_physics_process(true)
+				local_down = value > 0
+			return
+		if action in Inputs.ACTIONS and not run.finished and not sample.get("done", false):
 			if action == "lean" and practice and drill.mode == Drill.TURN and assist == 2:
 				drill.lean_held = value == 1
 			else:
@@ -444,7 +455,7 @@ func _send_input(action: String, value: int) -> void:
 
 @rpc("any_peer","call_remote","unreliable",2)
 func _inputs(batch: Array) -> void:
-	if not server or not guest or state!=State.RUNNING or multiplayer.get_remote_sender_id()!=guest:
+	if not server or not guest or state!=State.RUNNING or run.finished or multiplayer.get_remote_sender_id()!=guest:
 		return
 	var now := Time.get_ticks_msec()
 	for p in batch.slice(0,4):
@@ -579,10 +590,10 @@ func _resume() -> void:
 	last_signal = Time.get_ticks_msec()
 	unloaded = false
 	_clear_controls()
-	bike.freeze = false
+	bike.freeze = waiting_for_restart
 	bike.linear_velocity = _paused_velocity
 	bike.angular_velocity = _paused_spin
-	bike.set_physics_process(true)
+	bike.set_physics_process(not waiting_for_restart)
 	run.reason = "resume"
 	sample = snapshot()
 
@@ -599,6 +610,7 @@ func spawn(cause: String) -> void:
 	last_signal = Time.get_ticks_msec()
 	unloaded = false
 	if bike:
+		run.retire_attempt(bike.crank)
 		bike.free()
 	attempt += 1
 	streams = [Inputs.new(), Inputs.new()]
@@ -618,6 +630,12 @@ func spawn(cause: String) -> void:
 		bike.position = origin.center + origin.up*bike.cfg.center_height
 	else:
 		bike.place(distance, 0, 0, true)
+	# With the AI on the left, automatic restarts would repeatedly penalize
+	# an idle learner. The first start and deliberate resets still start normally.
+	waiting_for_restart = practice and seats[0] == 2 and cause == "relay"
+	if waiting_for_restart:
+		bike.freeze = true
+		bike.set_physics_process(false)
 	playback.clear(attempt)
 	sample = snapshot()
 	_mark("attempt=%d cp=%d cause=%s" % [attempt, run.checkpoint, cause])
@@ -628,6 +646,9 @@ func snapshot() -> Dictionary:
 		"wheel_rate":f.speed/bike.cfg.radius, "down":pressed.duplicate(),"count":strokes,"last":last_side,
 		"ack":[streams[0].applied,streams[1].applied], "attempt":attempt, "tick":bike.frames})
 	run.write_frame(f, -bike.position.z)
+	if run.finished:
+		# Terminal reliable snapshot only. Motion packets stay the same size.
+		f.team = run.team_result(bike.crank)
 	if practice:
 		f.streak = bike.crank.streak
 	return f
@@ -692,6 +713,10 @@ func _physics_process(_dt: float) -> void:
 	elif guest and Engine.get_physics_frames() % (60 / Playback.HZ) == 0:
 		_motion.rpc_id(guest,_motion_payload())
 
+# Ordered integer fields in protocol 9. Leave room for the longest path,
+# all splits and localized crank feedback in the same motion packet.
+const TRAIL_COUNTERS := ["cp", "gate", "falls", "jumps", "votes", "braking", "crouching", "relay"]
+
 # Keep the high-rate channel under ENet's MTU. Shared route data is
 # reconstructed locally, reliable checkpoint/restore messages stay complete.
 func _motion_payload() -> Dictionary:
@@ -703,7 +728,11 @@ func _motion_payload() -> Dictionary:
 	frame.erase("velocity")
 	frame.erase("wheel_rate")
 	var t: Dictionary = frame.trail
-	frame.trail = [t.path,t.s,t.aim,t.marker,t.exit,t.total]
+	var counters := PackedInt32Array()
+	for key in TRAIL_COUNTERS:
+		counters.append(frame[key])
+		frame.erase(key)
+	frame.trail = [t.path,t.s,t.aim,t.marker,t.exit,t.total,counters]
 	if t.has("timber"):
 		frame.trail.append(t.timber)
 	frame.trail.append(frame.experience)
@@ -719,11 +748,15 @@ func _event(kind: String) -> void:
 
 @rpc("authority","call_remote","reliable")
 func _critical(id: int, kind: String, frame: Dictionary) -> void:
-	if server or state!=State.RUNNING or id<=event_id or frame.attempt!=attempt:
+	if server or state!=State.RUNNING or id<=event_id or frame.attempt!=attempt or sample.get("done",false):
 		return
-	event_id = id
 	if kind=="finish":
+		if not frame.done or frame.tick < playback.tick:
+			return
+		# A reliable finish supersedes a start/motion sample at the very same tick.
+		playback.clear(attempt)
 		settlements += 1
+	event_id = id
 	_accept(frame)
 
 func _accept(frame: Dictionary) -> void:
@@ -739,7 +772,7 @@ func render_frame() -> Dictionary:
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _motion(frame: Dictionary) -> void:
-	if not server and state == State.RUNNING and not muted:
+	if not server and state == State.RUNNING and not muted and not sample.get("done",false):
 		if route and frame.get("trail") is Array:
 			var t: Array = frame.trail
 			var segment := route.find(t[0].back())
@@ -748,8 +781,10 @@ func _motion(frame: Dictionary) -> void:
 				"s":t[1],"aim":t[2],"marker":t[3],"exit":t[4],"total":t[5],"spawn_m":spawn,
 				"forward":segment.sample(spawn).forward,"left":segment.length_m()-t[1],
 				"fork":segment.successors.size()>1,"last":segment.successors.is_empty()}
+			for i in TRAIL_COUNTERS.size():
+				frame[TRAIL_COUNTERS[i]] = t[6][i]
 			if route.route_id == CourseRun.Forest.ID:
-				frame.trail.timber = t[6]
+				frame.trail.timber = t[7]
 			frame.experience = t.back()
 			frame.wheel_rate = frame.speed/tuning.radius
 		_accept(frame)

@@ -196,6 +196,7 @@ func _process(_delta: float) -> void:
 		"countdown_trace": countdown_trace,
 		"drill":room.drill.mode, "passed":room.drill.passed,
 		"experience":Array(room.sample.get("experience", PackedInt32Array())),
+		"team":room.sample.get("team", {}),
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
 		"paused":room.paused, "local":room.local_down, "settled":room.settlements,
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),

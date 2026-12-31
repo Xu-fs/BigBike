@@ -116,7 +116,22 @@ func run() -> void:
 	for i in 3:
 		await physics_frame
 	check(room.attempt == 2, "pad joint reset")
+	for i in 85:
+		await physics_frame
+	check(hud.marker.visible and "右脚" in hud.marker.caption.text and "RT" in hud.marker.caption.text,
+		"second seat sees its own pedal after the AI starts")
 	click(JOY_BUTTON_X)
+	for i in 100:
+		await physics_frame
+	check(room.waiting_for_restart and not hud.marker.visible and "RT" in hud.cue.text,
+		"can restart with hints off")
+	key(KEY_SPACE,true)
+	await process_frame
+	await process_frame
+	check(room.waiting_for_restart and "松开 空格" in hud.cue.text, "restart follows active input device")
+	key(KEY_SPACE,false)
+	await physics_frame
+	check(not room.waiting_for_restart and room.bike.crank.attempts[1] == 0, "release only starts partner")
 	click(JOY_BUTTON_START)
 	await process_frame
 	check(room.paused and not hud.hints, "pause and hints")

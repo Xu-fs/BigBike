@@ -120,6 +120,10 @@ func ride(seat: int, fast := false) -> int:
 		previous = keys
 		await physics_frame
 	var r := room.sample
+	if not r.has("team") or r.team.retries != (0 if seat == 1 else 6) or r.team.best < 2 \
+			or r.team.left < r.valid[0] or r.team.right < r.valid[1]:
+		printerr("FAIL forest team result")
+		failed = true
 	print("FOREST seat=",seat," done=",r.done," cp=",r.cp," attempts=",r.attempt,
 		" split_ticks=",room.run.split_ticks," reset=",r.reason," position=",r.position)
 	var last := 0

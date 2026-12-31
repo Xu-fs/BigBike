@@ -63,6 +63,7 @@ func run() -> void:
 	check(room.drill.ticks > previous_time, "full timer survives reset")
 	check(room.sample.attempt == 3 and room.strokes == 0 and room.sample.votes == 0, "AI votes once")
 	room.leave()
+	await restart_after_timeout(room)
 	for side in 2:
 		room.start_practice()
 		room.act("seat", side+1)
@@ -79,6 +80,35 @@ func run() -> void:
 			await exercise(room, side, mode, false)
 		await exercise(room, side, Drill.TURN, true, 1)
 	quit(int(failed))
+
+func restart_after_timeout(room: Room) -> void:
+	room.start_practice()
+	room.act("seat", 2)
+	launch(room)
+	for i in 320:
+		await physics_frame
+	check(room.waiting_for_restart and room.attempt == 2 and room.run.falls == 1,
+		"no repeated falls while learner waits")
+	var ticks := room.run.ride_ticks
+	room.pause_practice()
+	launch(room)
+	for i in 10:
+		await physics_frame
+	check(room.bike.freeze and room.run.ride_ticks == ticks and room.run.retries == 1,
+		"resume preserves restart and does not add retries")
+	room.act("pedal", 1000)
+	room.act("pedal", 700)
+	await physics_frame
+	check(room.waiting_for_restart and room.strokes == 0, "restart waits for full release")
+	room.act("pedal", 0)
+	for i in 85:
+		await physics_frame
+	check(not room.waiting_for_restart and room.sample.valid == [1,0] and room.strokes == 1,
+		"restart tap is not a stroke")
+	room.act("pedal", 1000)
+	await physics_frame
+	check(room.sample.valid == [1,1] and room.run.falls == 1, "human can take over")
+	room.leave()
 
 func ride(room: Room, side: int) -> void:
 	var prior := {}

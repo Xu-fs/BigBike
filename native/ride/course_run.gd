@@ -15,6 +15,10 @@ var timber_phase := 0
 var trail_ticks := 0
 var ride_ticks := 0
 var split_ticks: Array[int] = []
+# A replacement bike has fresh crank counters. Resuming keeps the same bike.
+var retries := 0
+var prior_strokes: Array[int] = [0, 0]
+var prior_best := 0
 var layout: Layout
 var checkpoint := 0
 var gate := 0
@@ -44,6 +48,16 @@ func begin_attempt(cause: String) -> float:
 
 func request_reset(player: int, tick: int) -> void:
 	votes[player] = tick + VOTE_TICKS
+
+func retire_attempt(crank: Bike.Crank) -> void:
+	retries += 1
+	for side in 2:
+		prior_strokes[side] += crank.accepted[side]
+	prior_best = maxi(prior_best, crank.best)
+
+func team_result(crank: Bike.Crank) -> Dictionary:
+	return {"left":prior_strokes[0] + crank.accepted[0], "right":prior_strokes[1] + crank.accepted[1],
+		"best":maxi(prior_best, crank.best), "retries":retries}
 
 ## Returns a respawn cause, never changes or frees the bike during a physics step.
 func advance(bike: Bike) -> String:
