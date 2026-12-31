@@ -43,13 +43,21 @@ func run() -> void:
 	for player in a.loops.values():
 		check(player.stream is AudioStreamWAV and player.stream.loop_mode==AudioStreamWAV.LOOP_FORWARD and player.stream.loop_end>0,"loop asset")
 	check(AudioServer.get_bus_index(Audio.RIDE)>=0 and AudioServer.get_bus_index(Audio.ENVIRONMENT)>=0,"bus layout")
-	var f := {"attempt":1,"tick":1,"speed":5.0,"active":0,"rpm":52.0,"surface":0,"braking":0,"air":false,"loads":[300.0,300.0],"points":[Vector3(0,0,-8),Vector3(0,0,-9)],"position":Vector3(0,0,-9),"heading":0.0,"cp":0,"jumps":0,"falls":0,"done":false}
+	var f := {"attempt":1,"tick":1,"speed":5.0,"active":0,"rpm":52.0,"surface":0,"braking":0,"air":false,"loads":[300.0,300.0],"points":[Vector3(0,0,-9.61),Vector3(0,0,-8.39)],"position":Vector3(0,0,-9),"heading":0.0,"cp":0,"jumps":0,"falls":0,"done":false}
 	var frozen := f.duplicate(true)
 	for i in 20:
 		f.tick += 1
 		p.update_presentation(f,true,f.position,1.0/60)
 	check(a.gains[&"dirt"]>0.08 and a.gains[&"chain"]>0.07 and a.gains[&"ratchet"]<0.005,"dirt and pedalling, no freewheel")
 	check(fx.dust.emitting and not fx.spray.emitting,"dry trail emits dust")
+	check(fx.dust.global_position.is_equal_approx(f.points[1]+Vector3.UP*0.08),"dust at rear contact")
+	f.loads = [300.0,0.0]
+	fx.update_fx(f,true,f.position,1.0/60)
+	check(not fx.dust.emitting and not fx.spray.emitting,"front contact alone emits no rear particles")
+	f.loads = [0.0,300.0]
+	fx.update_fx(f,true,f.position,1.0/60)
+	check(fx.dust.emitting,"rear contact alone emits dust")
+	f.loads = [300.0,300.0]
 	f.surface = 1
 	f.active = -1
 	f.braking = 2

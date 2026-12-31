@@ -1,6 +1,7 @@
 extends Node3D
 ## Cosmetic weather and wildlife, local to this client. No collision objects or room writes.
 const Terrain = preload("res://levels/forest_bridge/forest_terrain.gd")
+const REAR := 1  # Physics snapshots order contacts front, rear.
 const WEATHER_NAMES := ["晴空", "阴天", "小雨", "黄昏", "夜幕"]
 var weather := 0
 var motion := true
@@ -191,10 +192,10 @@ func update_fx(frame: Dictionary, active: bool, focus: Vector3, dt: float) -> vo
 	mist.emitting = focus.distance_to(mist.global_position)<60.0
 	var loads: Array = frame.get("loads",[0,0])
 	var points: Array = frame.get("points",[focus,focus])
-	var grounded: bool = moving and loads.size()>0 and float(loads[0])>0.0 and not frame.get("air",false)
+	var grounded: bool = moving and loads.size()>REAR and points.size()>REAR and float(loads[REAR])>0.0 and not frame.get("air",false)
 	var speed := absf(float(frame.get("speed",0.0)))
 	var surface := int(frame.get("surface",0))
-	var rear: Vector3 = points[0] if grounded and points.size()>0 else focus
+	var rear: Vector3 = points[REAR] if grounded else focus
 	var rearward := Vector3.BACK.rotated(Vector3.UP,float(frame.get("heading",0.0)))
 	for emitter in [dust,spray]:
 		emitter.global_position = rear+Vector3.UP*0.08

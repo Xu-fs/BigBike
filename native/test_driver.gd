@@ -12,6 +12,7 @@ var gate_tick := -1
 var previous := {}
 var token := -1
 var events: Array[String] = []
+var countdown_trace: Array[int] = []
 var air_tick := 0
 var landed := false
 var replay_start := -1
@@ -169,7 +170,15 @@ func _process(_delta: float) -> void:
 		gate_tick = room.sample.tick
 		var land = get_parent().get_node("Trail").land
 		print("TIMBER ",room.attempt," ",gate_tick," ",room.sample.trail.timber," ",land.phase)
+	# The external reader can miss a short-lived state.json. Keep the values
+	# observed on this client's frames until the next lobby or countdown.
+	if room.state == room.State.COUNTDOWN:
+		if countdown_trace.is_empty() or countdown_trace.back() != room.countdown:
+			countdown_trace.append(room.countdown)
+	elif room.state != room.State.RUNNING or room.sample.get("done", false):
+		countdown_trace.clear()
 	var state := JSON.stringify({
+		"countdown_trace": countdown_trace,
 		"drill":room.drill.mode, "passed":room.drill.passed,
 		"experience":Array(room.sample.get("experience", PackedInt32Array())),
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
@@ -204,5 +213,7 @@ func _process(_delta: float) -> void:
 		data["ms"] = Time.get_ticks_msec() - started
 		data["nodes"] = get_tree().get_node_count()
 		data["riders"] = get_parent().find_children("Rider", "", true, false).size()
+		if room.state == room.State.COUNTDOWN and data["riders"] != 1:
+			push_error("Expected one rider during countdown")
 		var out := FileAccess.open(root.path_join("state.json"), FileAccess.WRITE)
 		out.store_string(JSON.stringify(data))
