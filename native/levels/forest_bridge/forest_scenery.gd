@@ -266,11 +266,21 @@ func _fork_signs(route: Route) -> void:
 		box(Vector3(x,0.35,-613),Vector3(0.14,1.8,0.14),WOOD)
 		box(Vector3(x,1.3,-613),Vector3(2.8,0.74,0.12),WOOD)
 		_sign(Vector3(x,1.3,-612.92),"27 km/h",84)
-	for edge in [Forest.LIP,Forest.DECK]:
-		var pos: Vector3 = jump.sample(edge).center
-		for side in [-1,1]:
-			box(pos+Vector3(side*2.62,0.53,0),Vector3(0.16,1.2,0.16),WOOD)
-			box(pos+Vector3(side*2.62,1.14,0),Vector3(0.25,0.25,0.25),GOLD)
+	# The deck itself is occluded by the lip from the default chase camera.
+	# Tall, inward-facing chevrons distinguish it from the gold take-off posts.
+	var lip: Vector3 = jump.sample(Forest.LIP).center
+	var deck: Vector3 = jump.sample(Forest.DECK).center
+	for side in [-1,1]:
+		_piece(&"box",lip+Vector3(side*2.62,0.53,0),Vector3(0.16,1.2,0.16),WOOD)
+		_piece(&"box",lip+Vector3(side*2.62,1.14,0),Vector3(0.25,0.25,0.25),GOLD)
+		var post := deck + Vector3(side*2.58,0,0)
+		_piece(&"box",post+Vector3.UP*1.21,Vector3(0.14,2.5,0.14),WOOD)
+		var sign := post + Vector3.UP*2.46
+		_piece(&"box",sign,Vector3(0.9,1.3,0.1),CREAM)
+		_piece(&"box",sign+Vector3.BACK*0.06,Vector3(0.8,1.2,0.04),TEAL)
+		for half in [-1,1]:
+			_piece(&"box", sign+Vector3(0,half*0.18,0.10), Vector3(0.16,0.60,0.04),
+				CREAM, Basis(Vector3.BACK,-side*half*0.79))
 
 func _cabin(p: Vector3) -> void:
 	box(p+Vector3.UP*1.4,Vector3(5,3,3.6),Color("70523b"))

@@ -22,10 +22,20 @@ parser.add_argument('--recovery-only', action='store_true', help='Exercise a rea
 parser.add_argument('--phase-only', action='store_true', help='Stop each lap after the two warm-up strokes')
 parser.add_argument('--phase-trace', type=Path, help='Append paired samples to a JSON Lines file')
 parser.add_argument('--route', choices=('ridge','cut','forest','forest-jump'), help='Ride a test fork or Forest Bridge with paired clients')
+parser.add_argument('--signals-only', action='store_true', help='Exercise two-way requests, acknowledgment and expiry')
+parser.add_argument('--gate-relay', action='store_true', help='Try the optional cooperative gate during --adventure')
+parser.add_argument('--quiet-ride', action='store_true', help='Turn off both signals and coaching before the ride')
+parser.add_argument('--adventure', action='store_true', help='Reset at all six Forest checkpoints and reconnect twice')
 parser.add_argument('--cycles', type=int, default=10)
 parser.add_argument('--pair-dir', type=Path, help='Keep opt-in, filtered comparison logs for the two riders')
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
 args = parser.parse_args()
+if args.gate_relay and not args.adventure:
+    parser.error('--gate-relay requires --adventure')
+if (args.signals_only or args.quiet_ride) and args.route not in ('forest', 'forest-jump'):
+    parser.error('signals require --route forest or forest-jump')
+if args.adventure and (args.route not in ('forest', 'forest-jump') or args.experience_only):
+    parser.error('--adventure requires a full forest or forest-jump ride')
 if args.pair_dir:
     args.pair_dir.mkdir(exist_ok=True,parents=True)
 if args.capture_dir:
@@ -48,6 +58,8 @@ class Client:
         if args.route in ('forest', 'forest-jump'):
             cmd.append('res://levels/forest_bridge/forest_bridge.tscn')
         cmd.extend(['--', '--bb-test'])
+        if args.gate_relay:
+            cmd.append('--bb-try-gate')
         if args.route == 'forest-jump':
             cmd.append('--bb-jump')
         if args.route in ('ridge', 'cut'):
@@ -413,6 +425,109 @@ def check_gate_pair(a, b):
     print('PASS gate signals on shared ticks', len(common))
 
 
+def adventure(a, b, path):
+    """Follow normal control, vote and reconnection paths, without teleporting."""
+    attempt = 1
+    for cp in range(1, 7):
+        branch = path[:cp + 1]
+        for player in (a, b):
+            player.wait(timeout=90, state=4, cp=cp, attempt=attempt, branch=branch)
+        for player in (a, b):
+            player.send('reset')
+        attempt += 1
+        for player in (a, b):
+            player.wait(state=4, cp=cp, attempt=attempt, branch=branch, reason='reset')
+        print('RESET', cp, branch[-1], attempt)
+        if cp not in (4, 6):
+            continue
+        deadline = time.monotonic() + 60
+        while True:
+            f = a.wait(state=4, cp=cp, attempt=attempt, done=False)
+            if (cp == 4 and f['segment_m'] >= 42) or (cp == 6 and f['remaining'] <= 18):
+                break
+            assert time.monotonic() < deadline, f
+            time.sleep(.05)
+        b.send('drop')
+        b.wait(state=0)
+        frozen = a.wait(paused=True, guest=0, cp=cp, attempt=attempt)
+        b.send('retry')
+        restored = b.wait(paused=True, cp=cp, branch=branch, role=[1, 2])
+        assert frozen['experience'] == restored['experience'], (frozen, restored)
+        assert abs(frozen['segment_m'] - restored['segment_m']) < .01
+        assert frozen['timber'] == restored['timber']
+        if cp == 4 and args.gate_relay:
+            assert frozen['coop'] == restored['coop'] and restored['coop'][:2] == [2, 4], restored
+            print('PASS gate relay restored', restored['coop'])
+        print('RESTORE', cp, round(frozen['segment_m'], 2), 'm, remaining', round(frozen['remaining'], 2))
+        for player in (a, b):
+            player.send('ready')
+        attempt += 1
+        for player in (a, b):
+            player.wait(state=4, attempt=attempt, cp=cp, reason='resume')
+            player.send('drive')
+    return attempt
+
+
+def verify_review(a, b, ends):
+    reviews = [player.wait(done=True)['review'] for player in (a, b)]
+    assert reviews[0] == reviews[1] and reviews[0]['first_pair'] > 0, reviews
+    rows = reviews[0]['segments']
+    assert len(rows) == 7
+    if args.gate_relay:
+        assert rows[4]['windows'] == rows[4]['unlocks'] == 1, rows[4]
+    ticks = 0
+    for i, row in enumerate(rows):
+        ticks += row['ticks']
+        assert ticks == ends[i + 1], (rows, ends)
+        retry = i > 0 if args.adventure else i == 1
+        assert row['retries'] == int(retry) and row['causes'] == ({'reset': 1} if retry else {}), row
+    for player in (a, b):
+        records = json.loads((player.path / 'course-results-v1.json').read_text(encoding='utf-8'))['records']
+        assert len(records) == 1
+        record = next(iter(records.values()))
+        assert record['wins'] == 1 and record['best'] == ticks, record
+    print('PASS matched reviews and single record', json.dumps(reviews[0], sort_keys=True))
+
+
+def signals(a, b):
+    a.send('call 0')
+    b.send('pad_call 1')
+    for player in (a, b):
+        state = player.wait(min_tick=30)
+        assert [c['kind'] for c in state['calls']] == [1, 2], state
+    posted = state['calls']
+    a.send('call 0')
+    b.send('pad_call 1')
+    b.send('pad_call 3')
+    a.send('call 3')
+    acknowledged = [dict(c, ack=True) for c in posted]
+    for player in (a, b):
+        player.wait(calls=acknowledged, count=0, valid=[0, 0])
+    b.send('pad_call 4')
+    b.wait(signals=False)
+    b.send('pad_call 2')
+    b.wait(calls=acknowledged)
+    for player in (a, b):
+        player.wait(calls=[{}, {}], valid=[0, 0], min_tick=max(c['until'] for c in posted))
+    b.send('call 4')
+    b.wait(signals=True)
+    b.send('pad_call 2')
+    time.sleep(.25)
+    sent = b.wait()['calls']
+    assert sent[1]['kind'] == 3
+    a.wait(calls=sent)
+    b.send('drop')
+    b.wait(state=0)
+    a.wait(paused=True, guest=0, calls=[{}, {}])
+    b.send('retry')
+    b.wait(paused=True, calls=[{}, {}])
+    for player in (a, b):
+        player.send('ready')
+    for player in (a, b):
+        player.wait(state=4, attempt=2, calls=[{}, {}], valid=[0, 0])
+    print('PASS simultaneous signals, no refresh, replies, expiry, keyboard, pad, hidden, pause and resume')
+
+
 def mountain(a, b):
     forest = args.route in ('forest', 'forest-jump')
     branch = 'jump' if args.route == 'forest-jump' else 'creek'
@@ -427,27 +542,39 @@ def mountain(a, b):
     for player in (a,b):
         player.wait(role=[1,2])
         player.send('ready')
-    for player in (a,b):
+    for player in (a, b):
         player.wait(state=4, attempt=1)
+    if args.signals_only:
+        signals(a, b)
+        return
+    for player in (a, b):
+        if args.quiet_ride:
+            player.send('call 4')
+            player.send('no_hints')
+            player.wait(signals=False, hints=False)
         player.send('drive')
-    for player in (a,b):
-        player.wait(timeout=25, cp=1, branch=path[:2])
-        player.send('reset')
-    for player in (a,b):
-        player.wait(attempt=2, cp=1, branch=path[:2])
-    b.send('drop')
-    b.wait(state=0)
-    a.wait(paused=True,guest=0)
-    b.send('retry')
-    b.wait(paused=True,cp=1,branch=path[:2])
-    for player in (a,b):
-        player.send('ready')
-    for player in (a,b):
-        player.wait(state=4,attempt=3,cp=1)
-        player.send('drive')
+    if args.adventure:
+        attempt = adventure(a, b, path)
+    else:
+        attempt = 3
+        for player in (a,b):
+            player.wait(timeout=25, cp=1, branch=path[:2])
+            player.send('reset')
+        for player in (a,b):
+            player.wait(attempt=2, cp=1, branch=path[:2])
+        b.send('drop')
+        b.wait(state=0)
+        a.wait(paused=True,guest=0)
+        b.send('retry')
+        b.wait(paused=True,cp=1,branch=path[:2])
+        for player in (a,b):
+            player.send('ready')
+        for player in (a,b):
+            player.wait(state=4,attempt=3,cp=1)
+            player.send('drive')
     for player in (a,b):
         player.wait(timeout=300 if forest else 35, done=True, settled=1, cp=len(path)-1,
-                    attempt=3, branch=path)
+                    attempt=attempt, branch=path)
     a.send('finish_again')
     time.sleep(.2)
     for player in (a,b):
@@ -457,12 +584,14 @@ def mountain(a, b):
             assert player.wait(done=True)['jumps'] > 0
     ends = [player.wait(done=True)['experience'] for player in (a,b)]
     teams = [player.wait(done=True)['team'] for player in (a,b)]
-    assert teams[0] == teams[1] and teams[0]['retries'] == 1 and teams[0]['best'] > 1, teams
+    assert teams[0] == teams[1] and teams[0]['retries'] == (6 if args.adventure else 1) and teams[0]['best'] > 1, teams
     print('PASS shared route totals, reconnect excluded', teams[0])
     assert ends[0] == ends[1] and len(ends[0]) == len(path)+1, ends
     assert ends[0][0] == ends[0][-1] and all(x < y for x,y in zip(ends[0][1:],ends[0][2:])), ends
     print('PASS native route',args.route,'reset, rejoin, checkpoints, single finish, synchronized splits',ends[0])
-    rematch(a,b,4)
+    if forest:
+        verify_review(a, b, ends[0])
+    rematch(a, b, attempt + 1)
 
 
 def rematch(a,b,attempt):
@@ -656,5 +785,5 @@ with tempfile.TemporaryDirectory() as root:
         results = [client.close() for client in clients]
         if not all(results):
             raise RuntimeError('Native clients logged errors or failed to exit')
-    if not args.experience_only and args.route in ('forest', 'forest-jump'):
+    if not args.experience_only and not args.signals_only and args.route in ('forest', 'forest-jump'):
         check_gate_pair(clients[0], clients[1])

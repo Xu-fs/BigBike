@@ -23,8 +23,10 @@ var pending := -1
 var remaining := 0.0
 var streak := 0
 var best := 0
+var misses := 0
 
 func miss(side: int) -> void:
+	misses += 1
 	result[side] = "空踩 · 等待换脚"
 	streak = 0
 

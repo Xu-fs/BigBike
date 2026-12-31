@@ -8,10 +8,14 @@ signal flight_event(kind: String, tick: int, meters: float, air_ticks: int)
 
 const Trail = preload("res://ride/trail_progress.gd")
 var trail: Trail
+var stats := preload("res://ride/segment_stats.gd").new()
 # Authority ticks exclude lobbies and pauses. Retrying a segment keeps its elapsed time.
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
+const Relay = preload("res://levels/forest_bridge/gate_relay.gd")
+var gate_relay := Relay.new()
 var timber_phase := 0
+var last_split := PackedInt32Array([0,0,0])
 var trail_ticks := 0
 var ride_ticks := 0
 var split_ticks: Array[int] = []
@@ -49,7 +53,13 @@ func begin_attempt(cause: String) -> float:
 func request_reset(player: int, tick: int) -> void:
 	votes[player] = tick + VOTE_TICKS
 
-func retire_attempt(crank: Bike.Crank) -> void:
+func retire_attempt(crank: Bike.Crank, cause: String) -> void:
+	if trail and trail.route.route_id == Forest.ID:
+		stats.retry(checkpoint, cause, trail.s)
+		if checkpoint == 4:
+			if gate_relay.normal_phase >= 0:
+				timber_phase = gate_relay.normal_phase
+			gate_relay = Relay.new()
 	retries += 1
 	for side in 2:
 		prior_strokes[side] += crank.accepted[side]
@@ -68,6 +78,9 @@ func advance(bike: Bike) -> String:
 		trail_ticks += 1
 		if trail.route.route_id == Forest.ID:
 			timber_phase = Timber.advance(timber_phase, trail.current.segment_id, trail.s)
+			var waiting := trail.current.segment_id == &"gate" and timber_phase >= Timber.WARN \
+					and trail.s < Timber.AT and bike.brakes.has(true) and bike.linear_velocity.length() < 0.25
+			stats.step(checkpoint, ride_ticks, trail.s, bike.crank, waiting)
 	var m := -bike.position.z
 	for player in 2:
 		if votes[player] <= bike.frames:
@@ -82,6 +95,16 @@ func advance(bike: Bike) -> String:
 		return "reset"
 	var grounded: bool = bike.loads.min() > 0
 	if trail:
+		if trail.route.route_id == Forest.ID and trail.current.segment_id == &"gate":
+			var previous := gate_relay.state
+			timber_phase = gate_relay.step(trail.s, bike.linear_velocity.dot(-bike.basis.z),
+				bike.brakes.count(true) if grounded else -1, bike.crank, timber_phase)
+			if previous != gate_relay.state:
+				var row: Dictionary = stats.rows[checkpoint]
+				if gate_relay.state == Relay.ARMED:
+					row.windows += 1
+				elif gate_relay.state == Relay.WON:
+					row.unlocks += 1
 		var contact := bike.position - bike.basis.y*(bike.cfg.center_height-bike.compression)
 		var before := trail.s
 		var segment := trail.current.segment_id
@@ -124,6 +147,9 @@ func advance(bike: Bike) -> String:
 	if checkpoint > previous_cp or (finished and not was_finished):
 		# A finish at the same checkpoint still has its own split.
 		split_ticks.append(ride_ticks)
+		if trail and trail.route.route_id == Forest.ID:
+			var row: Dictionary = stats.rows[previous_cp]
+			last_split = PackedInt32Array([row.misses,row.windows,row.unlocks])
 	if bike.frames > 2 and bike.loads.max() == 0:
 		if _flight == 0:
 			flight_event.emit("takeoff", bike.frames, m, 0)
@@ -140,6 +166,9 @@ func write_frame(frame: Dictionary, meters: float) -> void:
 		frame.trail = trail.summary()
 		if trail.route.route_id == Forest.ID:
 			frame.trail.timber = timber_phase
+			frame.trail.last_split = last_split
+			if trail.current.segment_id == &"gate":
+				frame.trail.coop = gate_relay.summary()
 		frame.trail.merge(trail.guidance(frame.speed))
 		frame.meters = trail.completed_m+trail.s
 	else:

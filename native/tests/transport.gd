@@ -11,6 +11,13 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	var calls := Room.Signals.new()
+	check(calls.apply(0, Room.Signals.COAST, -1, 0), "open signal")
+	check(not calls.apply(0, Room.Signals.BRAKE, -1, 35), "cooldown")
+	check(calls.apply(0, Room.Signals.BRAKE, -1, 36), "replace after cooldown")
+	check(not calls.apply(1, Room.Signals.ACK, 240, 37), "reply to superseded request")
+	check(not calls.apply(1, Room.Signals.ACK, 276, 276), "expired at exact tick")
+	check(not calls.apply(0, 99, -1, 300), "reject unknown signal")
 	var host := Room.new()
 	root.add_child(host)
 	host.server = true

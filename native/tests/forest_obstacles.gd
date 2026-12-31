@@ -25,9 +25,30 @@ func run() -> void:
 		road.segment = seg
 		root.add_child(road)
 	await physics_frame
+	var idle := at_checkpoint(&"")
+	for i in 100:
+		await physics_frame
+	var stopped: Dictionary = idle.run.stats.rows[4]
+	check(stopped.stall_ticks >= 90 and stopped.stall_m == 4, "idle at CP04")
+	idle.free()
 	await gate_restore()
+	var relay := Room.CourseRun.Relay.new()
+	var crank := Room.Bike.Crank.new(Room.Config.Tuning.new())
+	for i in 260:
+		relay.step(27,0,2,crank,440)
+		if i % 30 == 0:
+			crank.accepted[(i / 30) % 2] += 1
+	check(relay.state == Room.CourseRun.Relay.MISSED and relay.progress == 0, "cannot pedal against brakes")
 	await gate_case(true)
 	await gate_case(false)
+	var normal := await relay_case("normal")
+	var team := await relay_case("team")
+	check(team < normal, "relay shortens closed gate wait")
+	await relay_case("single")
+	await relay_case("wrong")
+	await relay_case("reset")
+	await relay_case("resume")
+	await relay_case("team",12)
 	for speed in [3.5,4.2,5.5]:
 		await crossing(&"creek",speed)
 	for speed in [4.2,7.5,9.0]:
@@ -56,10 +77,10 @@ func at_checkpoint(branch: StringName) -> Room:
 func drive(room: Room, tick: int, speed: float, ignore_gate := false) -> void:
 	var f := room.sample
 	for side in 2:
-		var keys := Line.command(f, side, room.layout)
+		var keys := Line.command(f, side, room.layout, f.down[side])
 		if ignore_gate or f.trail.segment == &"creek":
 			keys.brake = 0
-		keys.pedal = 1000 if not keys.brake and Line.pedal(f, side, speed) else 0
+		keys.pedal = 1000 if not keys.brake and Line.pedal(f, side, speed, f.down[side]) else 0
 		for action in keys:
 			room.controls.apply(room.bike,side,side+1,action,keys[action],tick)
 
@@ -89,11 +110,70 @@ func gate_restore() -> void:
 	await physics_frame
 	peer._motion(host._motion_payload())
 	check(peer.sample.trail.timber == host.sample.trail.timber, "phase after resume")
+	check(peer.sample.trail.coop == host.sample.trail.coop, "cooperation survives motion packing")
 	peer._critical(7, "checkpoint", frozen)
 	check(peer.sample.attempt == host.attempt and peer.sample.trail.timber != frozen.trail.timber, "stale gate event")
 	peer.free()
 	host.free()
 	await physics_frame
+
+func relay_case(mode: String, delay := 0) -> int:
+	var room := at_checkpoint(&"")
+	room.run.timber_phase = 440
+	var held := 0
+	var started := false
+	var resumed := false
+	var history: Array[Array] = []
+	for tick in 1800:
+		var f := room.sample
+		if f.attempt > 1 and f.reason != "resume" or f.trail.s > Timber.AT + 2:
+			break
+		if f.trail.s >= 26 and not started and mode != "normal":
+			held = 18
+			started = true
+		var commands := []
+		for side in 2:
+			var keys := Line.command(f, side, room.layout, f.down[side])
+			if held > 0 and (side == 0 or mode != "single"):
+				keys.brake = 1
+				keys.pedal = 0
+			elif mode == "wrong" and room.run.gate_relay.state == Room.CourseRun.Relay.ARMED:
+				keys.pedal = 1000 if side != f.leg else 0
+			commands.append(keys)
+		held -= 1
+		history.append(commands)
+		if history.size() > delay:
+			var input: Array = history.pop_front()
+			for side in 2:
+				for action in input[side]:
+					room.controls.apply(room.bike,side,side+1,action,input[side][action],tick)
+		await physics_frame
+		if room.run.gate_relay.state == Room.CourseRun.Relay.WON and not resumed:
+			if mode == "resume":
+				room._pause()
+				var frozen := room.snapshot()
+				for i in 30:
+					await physics_frame
+				check(room.snapshot().trail.coop == frozen.trail.coop, "unlock freezes while disconnected")
+				room._resume()
+				room.state = Room.State.RUNNING
+				resumed = true
+			elif mode == "reset":
+				var natural := room.run.gate_relay.normal_phase
+				room.spawn("reset")
+				check(room.sample.trail.coop[0] == Room.CourseRun.Relay.APPROACH and room.sample.trail.timber == natural,
+					"reset clears reward and restores normal phase")
+				break
+	var row: Dictionary = room.run.stats.rows[4]
+	var elapsed := room.run.ride_ticks
+	print("OPTION ", mode, " delay=", delay, " ticks=", elapsed, " s=",room.sample.trail.s, " ",row)
+	var expected := int(mode in ["team","reset","resume"])
+	check(row.unlocks == expected and row.windows == int(mode not in ["normal","single"]),"window count "+mode)
+	if mode != "reset":
+		check(room.sample.trail.s > Timber.AT and row.retries == 0, "gate remains passable "+mode)
+	room.free()
+	await physics_frame
+	return elapsed
 
 func gate_case(brake: bool) -> void:
 	var room := at_checkpoint(&"")
@@ -109,9 +189,13 @@ func gate_case(brake: bool) -> void:
 		await physics_frame
 	var r := room.sample
 	print("GATE brake=",brake," stopped=",stopped," reason=",r.reason," s=",r.trail.s," phase=",r.trail.timber)
+	var row: Dictionary = room.run.stats.rows[4]
+	print("GATE STATS ", row)
 	if brake:
+		check(row.gate_wait > 0 and row.stall_ticks == 0, "gate wait separated from stalls")
 		check(stopped and r.attempt == 1 and r.trail.s > Timber.AT, "brake, wait, restart")
 	else:
+		check(row.causes == {"timber":1} and row.last_m == 57, "record gate collision")
 		check(r.reason == "timber" and r.cp == 4 and r.trail.s == 4 and r.attempt == 2,"gate recovery")
 	room.free()
 	await physics_frame
@@ -130,6 +214,8 @@ func crossing(branch: StringName, speed: float) -> void:
 			check(fast and speed == 4.2 and f.cp == 5 and f.trail.segment == branch and f.trail.s == 4
 					and f.reason == "gap" and f.jumps == 0, "bridge recovery")
 			print("RETRY ",branch," speed=",speed," approach=",approach," cause=",f.reason)
+			var row: Dictionary = room.run.stats.rows[5]
+			check(row.causes == {"gap":1} and row.last_m >= 77, "record gap location")
 			retried = true
 		if f.attempt > 2:
 			break

@@ -47,6 +47,7 @@ func run() -> void:
 	var safe := await ride(1)
 	await ride(2)
 	var fast := await ride(1,true)
+	await ride(2,true)
 	if fast >= safe:
 		printerr("FAIL shortcut slower ", fast, " >= ", safe)
 		failed = true
@@ -113,7 +114,7 @@ func ride(seat: int, fast := false) -> int:
 				sprint_start = f.valid.duplicate()
 			sprint_end = f.valid.duplicate()
 			sprint_peak = maxf(sprint_peak, f.speed)
-		var keys := Line.command(f, seat-1, room.layout)
+		var keys := Line.command(f, seat-1, room.layout, previous.get("pedal",0) > 0)
 		for key in keys:
 			if previous.get(key,0) != keys[key]:
 				room.act(key,keys[key])
@@ -126,8 +127,20 @@ func ride(seat: int, fast := false) -> int:
 		failed = true
 	print("FOREST seat=",seat," done=",r.done," cp=",r.cp," attempts=",r.attempt,
 		" split_ticks=",room.run.split_ticks," reset=",r.reason," position=",r.position)
+	var review := room.run.stats.summary()
+	print("REVIEW ", JSON.stringify(review))
+	if r.get("review") != review or review.segments.size() != 7 or review.first_pair <= 0:
+		printerr("FAIL missing ride statistics")
+		failed = true
 	var last := 0
+	var index := 0
 	for tick in room.run.split_ticks:
+		var row: Dictionary = review.segments[index]
+		var expected := int(seat == 2 and index > 0)
+		if row.misses != 0 or row.ticks != tick - last or row.retries != expected or row.causes.get("reset",0) != expected:
+			printerr("FAIL segment statistics ", index)
+			failed = true
+		index += 1
 		if tick <= last:
 			printerr("FAIL forest splits")
 			failed = true

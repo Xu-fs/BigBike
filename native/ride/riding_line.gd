@@ -10,7 +10,11 @@ const Crank = preload("res://physics/crank.gd")
 static func relay_due(f: Dictionary) -> bool:
 	return f.get("relay", -1) >= Crank.WARN_TICKS - 18 and f.active == -1
 
-static func pedal(f: Dictionary, side: int, pace: float) -> bool:
+static func pedal(f: Dictionary, side: int, pace: float, held: bool) -> bool:
+	# Once released, an active crank cannot re-engage until the next turn.
+	# Speed oscillations must not generate a second press on the same stroke.
+	if f.active == side and not held:
+		return false
 	return f.leg == side and (f.speed < pace or relay_due(f))
 
 static func target(f: Dictionary, layout: Layout) -> Vector3:
@@ -34,7 +38,7 @@ static func steer(f: Dictionary, layout: Layout) -> float:
 	var error := wrapf(atan2(-diff.x,-diff.z)-f.heading,-PI,PI)
 	return clampf(atan2(2*1.22*sin(error),maxf(1.5,diff.length())),-0.36,0.36)
 
-static func command(f: Dictionary, side: int, layout: Layout, lead_stop := true) -> Dictionary:
+static func command(f: Dictionary, side: int, layout: Layout, held: bool, lead_stop := true) -> Dictionary:
 	var m: float = -f.position.z
 	var desired := steer(f, layout)
 	var lean: bool = desired-f.steer > 0.012 if side==0 else f.steer-desired > 0.012
@@ -46,10 +50,10 @@ static func command(f: Dictionary, side: int, layout: Layout, lead_stop := true)
 			pace = Challenges.pace(f)
 			stop = Challenges.brake(f)
 			load_bike = Challenges.crouch(f)
-		var push := not stop and pedal(f, side, pace)
+		var push := not stop and pedal(f, side, pace, held)
 		return {"lean":int(lean),"brake":int(stop),"pedal":1000 if push else 0,"crouch":int(load_bike)}
 	var brake: bool = lead_stop and f.gate==layout.gate_count and m > layout.wet_start + 3 and m < layout.wet_end - 1 and not f.wet_stop
 	var speed := 4.2 if f.gate < layout.gate_count else (6.0 if m < layout.wet_start + 2 else 9.5)
-	var push := not brake and pedal(f, side, speed)
+	var push := not brake and pedal(f, side, speed, held)
 	return {"lean":int(lean),"brake":int(brake),"pedal":1000 if push else 0,
 		"crouch":int(m > layout.ramp_start - 4 and m < layout.lip - 1.5)}

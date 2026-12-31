@@ -117,7 +117,7 @@ func ride(room: Room, side: int) -> void:
 		if f.done or f.attempt > 1:
 			break
 		# Replay only the human's controls. The other side is owned by the real partner.
-		var cmd := Line.command(f, side, room.layout)
+		var cmd := Line.command(f, side, room.layout, prior.get("pedal",0) > 0)
 		for action in cmd:
 			if prior.get(action, 0) != cmd[action]:
 				room.act(action, cmd[action])
@@ -162,7 +162,7 @@ func exercise(room: Room, side: int, mode: int, correct: bool, assist := 2) -> v
 			# Keep this run continuous for the line replay, including held input changes.
 			launch(room)
 			prior.clear()
-		var cmd := Line.command(f, side, room.layout, correct)
+		var cmd := Line.command(f, side, room.layout, prior.get("pedal",0) > 0, correct)
 		if mode == Drill.TURN and assist == 2:
 			cmd.lean = 1
 		if not correct:

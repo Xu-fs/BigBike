@@ -3,6 +3,7 @@ extends RefCounted
 ## timber phase and cursor; this policy never modifies physics or sends network events.
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Timber = preload("res://levels/forest_bridge/timber_gate.gd")
+const Relay = preload("res://levels/forest_bridge/gate_relay.gd")
 const BEND_PACE := 3.6
 const WET_PACE := 3.6
 const JUMP_PACE := 9.0
@@ -35,6 +36,9 @@ static func phase(f: Dictionary) -> StringName:
 	return &"normal"
 
 static func pace(f: Dictionary) -> float:
+	# Keep alternating during the four-stroke window instead of coasting.
+	if f.trail.has("coop") and f.trail.coop[0] == Relay.ARMED:
+		return 6.0
 	match phase(f):
 		&"bends": return BEND_PACE
 		&"wet": return WET_PACE

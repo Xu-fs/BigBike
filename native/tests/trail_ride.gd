@@ -39,7 +39,7 @@ func ride(cut: bool, seat: int) -> void:
 		if f.done or f.attempt != 1:
 			break
 		var start := Time.get_ticks_usec()
-		var keys := Line.command(f,seat-1,room.layout)
+		var keys := Line.command(f,seat-1,room.layout,previous.get("pedal",0) > 0)
 		query_us += Time.get_ticks_usec()-start
 		samples += 1
 		for key in keys:

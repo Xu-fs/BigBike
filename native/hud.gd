@@ -9,6 +9,8 @@ var marker: PedalMarker
 var team_line: Label
 var _turn_prediction := {}
 var _turn_tick := -1
+const FOREST_PANEL := 394
+var panel_width := 557
 var _turn_segment := &""
 const Drill = preload("res://ride/practice_drill.gd")
 const ORANGE := Color("ff712d")
@@ -22,6 +24,12 @@ var address := LineEdit.new()
 var content := Control.new()
 var ip_list := PackedStringArray()
 var hints := true
+var signals_visible := true
+var signal_panel: ColorRect
+var signal_rows: Array[Label] = []
+var signal_keys: Label
+var gate_panel: ColorRect
+var gate_tip: Label
 var bg := ColorRect.new()
 var stripe := ColorRect.new()
 var running := false
@@ -162,6 +170,14 @@ func _ride_hint(message: String) -> String:
 	return message.replace(" S", " LT").replace(" W", " A").replace("按 R", "按 Y")
 
 func navigate(event: InputEvent) -> bool:
+	if running and room.can_signal():
+		var kind := Room.Signals.intent(event)
+		if kind == Room.Signals.TOGGLE:
+			signals_visible = not signals_visible
+			return true
+		if kind != Room.Signals.NONE and signals_visible:
+			room.send_signal_request(kind)
+			return true
 	var action := Navigation.intent(event)
 	if action.is_empty():
 		return false
@@ -404,16 +420,18 @@ func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
 func _dashboard() -> void:
 	var side := room.seats[room.local_index()]
 	_turn_tick = -1
+	# Keep both gate lights and landing posts inside the unobstructed view.
+	panel_width = FOREST_PANEL if room.route and room.route.route_id == Forest.ID else 557
 	marker = PedalMarker.new()
 	content.add_child(marker)
-	_bar(Vector2(28,26),Vector2(557,112),Color("0a1c23eb"))
+	_bar(Vector2(28,26),Vector2(panel_width,112),Color("0a1c23eb"))
 	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
 	var title: String = Drill.TITLES[room.drill.mode] if room.practice else room.layout.title
 	_label(title + "     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
 	stats = _label("",62,24,WHITE,52)
 	route = _label("",99,17,GREY,52)
 	meter = _bar(Vector2(28,138),Vector2(0,5),ORANGE)
-	_bar(Vector2(28,143),Vector2(557,35),Color("091923d9"))
+	_bar(Vector2(28,143),Vector2(panel_width,35),Color("091923d9"))
 	net_status = _label("",148,15,WHITE,52)
 	minimap = CourseMap.new()
 	minimap.layout = room.layout
@@ -428,7 +446,7 @@ func _dashboard() -> void:
 	leave_until = 0
 	leave_button = _button("退出练习" if room.practice else "离开房间",26,room.leave,false,1100,151)
 	finish_panel = null
-	pace_bg = _bar(Vector2(28,178),Vector2(557,37),Color("091923d9"))
+	pace_bg = _bar(Vector2(28,178),Vector2(panel_width,37),Color("091923d9"))
 	pace = _label("", 184, 17, WHITE, 52)
 	warning = _label("", 268, 18, ORANGE, 52)
 	warning.add_theme_color_override("font_outline_color", Color("081c23"))
@@ -446,6 +464,43 @@ func _dashboard() -> void:
 	cue = _label("",585,22,COLORS[side],328)
 	feedback = _label("",628,16,WHITE,328)
 	controls = _label("",661,15,GREY,328)
+	gate_panel = _bar(Vector2(28,305), Vector2(384,69), Color("081c23ed"))
+	gate_panel.hide()
+	gate_tip = _label("",0,17,Color("9df6d0"))
+	gate_tip.reparent(gate_panel,false)
+	gate_tip.position = Vector2(14,8)
+	signal_panel = _bar(Vector2(955,390), Vector2(296,109), Color("081c23ec"))
+	signal_panel.hide()
+	signal_rows.clear()
+	for i in 2:
+		var line := _label("", 0, 16, WHITE)
+		line.reparent(signal_panel, false)
+		signal_rows.append(line)
+	signal_keys = _label("", 0, 15, GREY)
+	signal_keys.reparent(signal_panel, false)
+
+func _update_signals(f: Dictionary) -> void:
+	signal_panel.visible = room.can_signal() and signals_visible
+	if not signal_panel.visible:
+		return
+	var count := 0
+	for player in 2:
+		var line := signal_rows[player]
+		var callout := room.calls.current(player, f.tick)
+		line.visible = not callout.is_empty()
+		if not line.visible:
+			continue
+		var seat := room.seats[player]
+		var owner := "我" if player == room.local_index() else "队友"
+		var answer := "已回应" if callout.ack else ("等待回应" if player == room.local_index() else ("↓ 回应" if pad else "Q 回应"))
+		var seconds := ceili((callout.until-f.tick)/60.0)
+		line.text = "%s·%s  %s  %s  %d秒" % [owner, ROLE[seat], Room.Signals.LABELS[callout.kind], answer, seconds]
+		line.add_theme_color_override("font_color", COLORS[seat])
+		line.position = Vector2(13, 7 + count*26)
+		count += 1
+	signal_keys.text = "LB 收脚   RB 刹车   ↑ 起跳\n↓ 回应   Back 隐藏信号" if pad else "1 收脚    2 刹车    3 起跳\nQ 回应    F4 隐藏信号"
+	signal_keys.position = Vector2(13, 8 + count*26)
+	signal_panel.size.y = 60 + count*26
 
 func _process(_delta: float) -> void:
 	if reservation:
@@ -461,6 +516,11 @@ func _process(_delta: float) -> void:
 	if f.done:
 		_show_result(f, full)
 		return
+	_update_signals(f)
+	gate_panel.hide()
+	if hints and f.has("trail") and f.trail.has("coop") and f.relay < Crank.WARN_TICKS:
+		gate_tip.text = Room.CourseRun.Relay.hint(f.trail,pad)
+		gate_panel.visible = not gate_tip.text.is_empty()
 	pace_bg.visible = full
 	if full:
 		_update_experience(f)
@@ -485,24 +545,32 @@ func _process(_delta: float) -> void:
 		turn_guide.update_hint(f, room.layout, leg, pad, room.practice, turn_drill, room.assist == 2)
 	var waiting: bool = f.ack[room.local_index()] < room.local_seq
 	var key := "按下" if room.local_down else "松开"
-	net_status.text = "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms" % [key, "传输中" if waiting else "已收到",f.valid[leg],room.clock.rtt]
+	var forest := panel_width == FOREST_PANEL
 	if room.practice:
-		net_status.text = "单人练习    我 %s · 有效 %d 次      AI %s · 有效 %d 次" % [key, f.valid[leg], "踩踏" if f.down[1] else "松开", f.valid[1-leg]]
+		var detail := "我 %s · %d 脚     AI %s · %d 脚" if forest else "单人练习    我 %s · 有效 %d 次      AI %s · 有效 %d 次"
+		net_status.text = detail % [key, f.valid[leg], "踩踏" if f.down[1] else "松开", f.valid[1-leg]]
+	else:
+		var detail := "%s · %s    有效 %d 脚    RTT %d ms" if forest else "本地 %s   ·   %s     房主确认 %d 次     RTT %d ms"
+		net_status.text = detail % [key, "传输中" if waiting else "已收到", f.valid[leg], room.clock.rtt]
 	var m: float = maxf(0, f.meters)
 	var surface: String = ["硬土","碎石","湿木板"][f.surface]
 	var section := _ride_hint(Guide.section(room.layout, f.gate, m, f.wet_stop))
 	if f.has("trail"):
 		section = _ride_hint(Guide.trail_hint(f))
-	stats.text = "%4.1f km/h     %3d rpm     %s    %s" % [f.speed*3.6,f.rpm,surface,"滑移" if f.sliding else ""]
-	route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
-	meter.size.x = 557 * (clampf(m/f.trail.total,0,1) if f.has("trail") else Guide.progress(room.layout, f.gate, m))
+	var speed_format := "%.1f km/h   %d rpm   %s%s" if forest else "%4.1f km/h     %3d rpm     %s   %s"
+	stats.text = speed_format % [f.speed*3.6,f.rpm,surface," 滑移" if f.sliding else ""]
+	if forest:
+		route.text = "%s  ·  CP%02d  ·  跌落 %d" % [section,f.cp,f.falls]
+	elif room.practice:
+		route.text = "%s    CP %02d    跌落 %d" % [section,f.cp,f.falls]
+	else:
+		route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
+	meter.size.x = panel_width * (clampf(m/f.trail.total,0,1) if f.has("trail") else Guide.progress(room.layout, f.gate, m))
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if room.practice:
 		var elapsed := room.drill.ticks / 60.0
 		controls.text = "%s 压弯    空格 踩踏    S 制动    W 下压    R 复位    Esc 暂停    H 提示" % ("A" if leg==0 else "D")
-		if room.drill.mode == Drill.FULL:
-			route.text = "%s    CP %02d    跌落 %d" % [section,f.cp,f.falls]
-		else:
+		if room.drill.mode != Drill.FULL:
 			var prompt := room.drill.guidance(f, room.layout, leg, room.assist == 2) if hints else "专项练习"
 			if pad and hints and room.drill.mode == Drill.TURN:
 				prompt = prompt.replace(" A ", " 左方向键 ").replace(" D ", " 右方向键 ")
@@ -536,9 +604,11 @@ func _process(_delta: float) -> void:
 		var distance: float = CourseGate.AT - f.trail.s
 		if distance < -1.1:
 			tip = "左转走缓坡    /    直行挑战断桥"
-		elif distance > 1.1 and distance < maxf(15.0, f.speed * f.speed / 4.0 + 5):
-			if f.trail.timber >= CourseGate.LOWER:
-				tip = "按住 S 合力刹停 · %.1f 秒后通行" % ((CourseGate.PERIOD - f.trail.timber) / 60.0)
+		elif distance > 1.1 and distance <= maxf(20.0, f.speed * f.speed / 4.0 + 5):
+			if f.trail.timber >= CourseGate.RAISE:
+				tip = "抬闸中 · 等绿灯再通过"
+			elif f.trail.timber >= CourseGate.LOWER:
+				tip = "红灯 · 按住 S 合力刹停 · %.1f 秒后通行" % ((CourseGate.PERIOD - f.trail.timber) / 60.0)
 			elif f.trail.timber >= CourseGate.WARN:
 				tip = "木闸即将关闭 · 准备制动"
 	if f.has("trail") and f.trail.route == Forest.ID and f.trail.segment != &"gate":
@@ -632,7 +702,8 @@ func _update_experience(f: Dictionary) -> void:
 	var splits: Array = Array(data).slice(1)
 	var last := int(splits.back()) if not splits.is_empty() else 0
 	var dist := Experience.remaining(room.layout, f)
-	pace.text = "剩余约 %d m   ·   %s   |   本段 %s" % [ceili(dist), Experience.time_text(elapsed), Experience.time_text(elapsed-last)]
+	var pace_format := "约 %d m   %s   本段 %s" if panel_width == FOREST_PANEL else "剩余约 %d m   ·   %s   |   本段 %s"
+	pace.text = pace_format % [ceili(dist), Experience.time_text(elapsed), Experience.time_text(elapsed-last)]
 	# Route lookahead samples several curves. Reuse it between 10 Hz updates,
 	# invalidating immediately on a new segment, attempt, or toggle.
 	var segment: StringName = f.trail.segment if f.has("trail") else &""
@@ -650,7 +721,7 @@ func _update_experience(f: Dictionary) -> void:
 	warning.visible = hints and not f.done
 	if observed_cp >= 0 and f.cp > observed_cp:
 		var previous := int(splits[-2]) if splits.size() >= 2 else 0
-		_notify("✓  检查点 %02d   ·   本段 %s" % [f.cp, Experience.time_text(last-previous)],Color("9df6d0"))
+		_notify("✓  检查点 %02d   ·   本段 %s" % [f.cp, Experience.time_text(last-previous)] + Experience.checkpoint_summary(f),Color("9df6d0"))
 	elif observed_attempt >= 0 and f.attempt > observed_attempt and f.reason not in ["start","resume"]:
 		_notify(Experience.reason(f.reason), ORANGE)
 	observed_cp = int(f.cp)
@@ -698,12 +769,27 @@ func _show_result(f: Dictionary, full: bool) -> void:
 	if full:
 		team_line = _label("最长连续交替  %d 脚      共同重试  %d 次" % [f.team.best, f.team.retries],298,20,WHITE,336)
 		_label("全程左脚 %d 次   ·   右脚 %d 次   ·   跌落 %d 次   ·   跳跃 %d 次" % [f.team.left,f.team.right,f.falls,f.jumps],331,16,GREY,336)
-		_label("分段成绩",365,18,WHITE,336)
+		var rows: Array = f.get("review",{}).get("segments",[])
+		if rows.size() == 7:
+			var gate: Dictionary = rows[4]
+			var outcome := "开闸 %d / %d 次" % [gate.unlocks,gate.windows] if gate.windows else "常规通行"
+			_bar(Vector2(644,118),Vector2(302,130),Color("19363d"))
+			_label("木闸  ·  " + outcome,130,17,Color("9df6d0"),660)
+			_label("首次轮踩  " + Experience.time_text(f.review.first_pair),160,16,WHITE,660)
+			var advice := _label(Experience.advice(rows),190,15,GREY,660)
+			advice.size.x = 270
+			advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		else:
+			_label("分段成绩",365,18,WHITE,336)
 		var splits := Experience.split_text(Array(data).slice(1))
 		for i in mini(splits.size(), 8):
 			var col := i % 4
 			var row := int(i/4)
-			_label("%s  %s" % ["终点" if i == splits.size()-1 else "CP%02d" % (i+1),splits[i]],397+row*34,16,WHITE,336+col*155)
+			var x := 336 + col*155
+			var y := 364 + row*52 if rows.size() == 7 else 397 + row*34
+			_label("%s  %s" % ["终点" if i == splits.size()-1 else "CP%02d" % (i+1),splits[i]],y,16,WHITE,x)
+			if i < rows.size():
+				_label("空踩 %d  ·  重试 %d" % [rows[i].misses,rows[i].retries],y+21,14,GREY,x)
 	else:
 		_label("本轮左脚 %d 次   ·   右脚 %d 次" % f.valid,302,17,GREY,336)
 		_label(_ride_hint(room.drill.result),367,18,WHITE,336)

@@ -83,3 +83,45 @@ static func record_revision(config: String, frame: Dictionary, practice: bool) -
 		for id in frame.trail.path:
 			path.append(str(id))
 	return "experience-v1/%s/%s/%s" % [config, "ai" if practice else "coop", "/".join(path)]
+
+static func checkpoint_summary(f: Dictionary) -> String:
+	if not f.has("trail") or not f.trail.has("last_split"):
+		return ""
+	var stats: PackedInt32Array = f.trail.last_split
+	var text := "  ·  空踩 %d" % stats[0]
+	if f.cp == 5:
+		text += "  ·  开闸 %d/%d" % [stats[2], stats[1]] if stats[1] else "  ·  常规通行"
+		text += "  ·  断桥" if f.trail.segment == Forest.SHORT else "  ·  缓坡"
+	return text
+
+static func advice(rows: Array) -> String:
+	var errors := {}
+	var worst := 0
+	var misses := 0
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		for cause in row.causes:
+			errors[cause] = errors.get(cause, 0) + row.causes[cause]
+		if row.misses > misses:
+			misses = row.misses
+			worst = i
+	var tips := {
+		"relay":"红条出现后，换另一脚轻踩补救",
+		"gap":"断桥前加速到 27 km/h，坡唇松开下压",
+		"timber":"看见红灯一起刹停，绿灯再轮踩",
+		"miss":"进弯先减速，沿白色标线回正",
+		"fall":"弯前先收脚，松开方向后再交接",
+	}
+	var most := 0
+	var tip := ""
+	for cause in tips:
+		if errors.get(cause, 0) > most:
+			most = errors[cause]
+			tip = tips[cause]
+	if most:
+		return tip
+	if misses:
+		return "第 %d 段空踩最多，松脚后等队友踩完" % (worst + 1)
+	if rows.size() > 4 and rows[4].unlocks == 0:
+		return "试试双人合刹，再连续轮踩 4 脚开闸"
+	return "节奏稳定，最后 34 米轮踩冲刺"

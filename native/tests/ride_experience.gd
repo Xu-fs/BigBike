@@ -127,6 +127,7 @@ func run() -> void:
 	hud.hints = true
 	var cp := initial.duplicate(true)
 	cp.cp = 1
+	cp.trail.last_split = PackedInt32Array([3,0,0])
 	cp.relay = 105
 	cp.experience = PackedInt32Array([600,600])
 	room.sample = cp
@@ -143,10 +144,11 @@ func run() -> void:
 	for key in Room.TRAIL_COUNTERS:
 		check(guest.sample[key] == cp[key], "counter round trip " + key)
 	check(guest.sample.get("experience") == cp.experience,"guest decodes synchronized timing")
+	check(guest.sample.trail.last_split == cp.trail.last_split, "previous segment counters")
 	check(guest.sample.relay == 105, "relay clock survives compact motion")
 	guest.free()
 	hud._process(0)
-	check("检查点" in hud.toast.text and hud.toast.modulate.a == 1.0, "checkpoint animation starts")
+	check("检查点" in hud.toast.text and "空踩 3" in hud.toast.text and hud.toast.modulate.a == 1.0, "checkpoint animation starts")
 	await snap("checkpoint")
 	check(hud.rescue_bar.visible and "左脚" in hud.cue.text and "空格" in hud.cue.text, "rescue overrides course cues")
 	var retry := cp.duplicate(true)
@@ -160,6 +162,13 @@ func run() -> void:
 	final.done = true
 	final.team = {"left":93,"right":91,"best":38,"retries":2}
 	final.cp = 6
+	final.review = {"first_pair":68,"segments":[]}
+	for i in 7:
+		final.review.segments.append({"misses":i%2,"retries":int(i in [1,4]),"causes":{},"windows":0,"unlocks":0})
+	final.review.segments[4].windows = 2
+	final.review.segments[4].unlocks = 1
+	final.review.segments[4].causes = {"timber":1}
+	check("红灯" in Experience.advice(final.review.segments),"failure takes precedence over missed strokes")
 	final.experience = PackedInt32Array([4200,600,1200,1800,2400,3000,3600,4200])
 	final.trail.path = [&"camp",&"rise",&"bends",&"logs",&"gate",&"creek",&"summit"]
 	room.sample = final

@@ -99,7 +99,7 @@ func course(level: int, shake: bool) -> Array:
 			if loop==1:
 				tight = maxf(tight,error)
 		for side in 2:
-			var cmd := Pilot.command(f, side, room.layout)
+			var cmd := Pilot.command(f, side, room.layout, previous[side].get("pedal",0) > 0)
 			for action in cmd:
 				if previous[side].get(action,0) != cmd[action]:
 					seq += 1

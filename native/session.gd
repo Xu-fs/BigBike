@@ -22,6 +22,8 @@ var practice := false
 var waiting_for_restart := false
 var _paused_velocity := Vector3.ZERO
 var _paused_spin := Vector3.ZERO
+const Signals = preload("res://ride/team_signals.gd")
+var calls := Signals.new()
 var controls := RideControls.new()
 var pressed: Array[bool]:
 	get: return controls.pressed
@@ -121,6 +123,7 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_pending)
 
 func _new_run() -> void:
+	calls.clear()
 	run = CourseRun.new(layout,route)
 	run.flight_event.connect(_on_flight)
 
@@ -375,6 +378,33 @@ func _reject(reason: String) -> void:
 func local_index() -> int:
 	return 0 if server else 1
 
+func can_signal() -> bool:
+	return state == State.RUNNING and not practice and not paused and guest != 0 \
+		and route != null and route.route_id == CourseRun.Forest.ID and not sample.is_empty() and not sample.done
+
+func send_signal_request(kind: int) -> void:
+	if not can_signal():
+		return
+	var reply_to: int = calls.current(1-local_index(),sample.tick).get("until", -1)
+	if server:
+		_apply_call(0, kind, reply_to)
+	else:
+		_call_request.rpc_id(1, attempt, kind, reply_to)
+
+func _apply_call(player: int, kind: int, reply_to: int) -> void:
+	if calls.apply(player, kind, reply_to, bike.frames):
+		_call_state.rpc_id(guest, attempt, calls.slots)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _call_request(token: int, kind: int, reply_to: int) -> void:
+	if server and can_signal() and token == attempt and multiplayer.get_remote_sender_id() == guest:
+		_apply_call(1, kind, reply_to)
+
+@rpc("authority", "call_remote", "reliable")
+func _call_state(token: int, slots: Array) -> void:
+	if not server and can_signal() and token == attempt:
+		calls.slots = slots
+
 func act(action: String, value := 0) -> void:
 	if state < State.LOBBY:
 		return
@@ -556,6 +586,7 @@ func _release_remote() -> void:
 	unloaded = true
 
 func _pause() -> void:
+	calls.clear()
 	# A second disconnect during the resume countdown must not overwrite
 	# the pre-freeze velocity. Preserve flight through a network pause.
 	if not paused:
@@ -605,12 +636,13 @@ func predict_leg(now: int) -> int:
 	return 1-sample.leg if phase+sample.rpm*TAU/60*horizon/1000.0 >= PI else sample.leg
 
 func spawn(cause: String) -> void:
+	calls.clear()
 	local_down = false
 	local_seq = 0
 	last_signal = Time.get_ticks_msec()
 	unloaded = false
 	if bike:
-		run.retire_attempt(bike.crank)
+		run.retire_attempt(bike.crank, cause)
 		bike.free()
 	attempt += 1
 	streams = [Inputs.new(), Inputs.new()]
@@ -649,6 +681,8 @@ func snapshot() -> Dictionary:
 	if run.finished:
 		# Terminal reliable snapshot only. Motion packets stay the same size.
 		f.team = run.team_result(bike.crank)
+		if route and route.route_id == CourseRun.Forest.ID:
+			f.review = run.stats.summary()
 	if practice:
 		f.streak = bike.crank.streak
 	return f
@@ -732,9 +766,13 @@ func _motion_payload() -> Dictionary:
 	for key in TRAIL_COUNTERS:
 		counters.append(frame[key])
 		frame.erase(key)
+	if t.has("last_split"):
+		counters.append_array(t.last_split)
 	frame.trail = [t.path,t.s,t.aim,t.marker,t.exit,t.total,counters]
 	if t.has("timber"):
 		frame.trail.append(t.timber)
+		if t.has("coop"):
+			frame.trail.append(t.coop)
 	frame.trail.append(frame.experience)
 	frame.erase("experience")
 	return frame
@@ -785,6 +823,9 @@ func _motion(frame: Dictionary) -> void:
 				frame[TRAIL_COUNTERS[i]] = t[6][i]
 			if route.route_id == CourseRun.Forest.ID:
 				frame.trail.timber = t[7]
+				frame.trail.last_split = t[6].slice(TRAIL_COUNTERS.size())
+				if segment.segment_id == &"gate":
+					frame.trail.coop = t[8]
 			frame.experience = t.back()
 			frame.wheel_rate = frame.speed/tuning.radius
 		_accept(frame)
@@ -812,6 +853,7 @@ func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, 
 	assist = level
 	paused = suspended
 	if attempt != token or state != State.RUNNING:
+		calls.clear()
 		# Keep the restored snapshot while both riders confirm their seats.
 		if not suspended or attempt != token:
 			sample = {}

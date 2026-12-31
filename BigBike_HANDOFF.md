@@ -1,21 +1,20 @@
 # BigBike 开发交接
 
-## 当前交付 · 0.5.0-03
+## 当前交付 · 0.5.1-review1
 
-本轮从 main 的 `c65eae5` 开始，开工时无开放 PR。Godot 4.5.1 Standard，**两端使用协议 9**。上一版 [30e8f58 的 Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52905157667) 已通过 Debug、Release 与物理回放。本轮推送后按新提交 SHA 查 [Windows CI](https://github.com/p1ggy929/BigBike/actions/workflows/windows.yml)。
+基线 `2805062`，开工无开放 PR。Godot 4.5.1，协议 10，林间桥 v4，两端同时更新。保留 1.5 秒换脚和 0.7 秒补救。
 
-- **操作**　保留 [1.5 秒换脚和 0.7 秒补救](#限时接力)。[踏板标记](native/pedal_marker.gd)和[教学](native/ride/ride_coach.gd)提示踩踏、松脚、合刹和卸载，熟练后淡出，连续失误再显示。离线选右脚时，超时回到检查点后需按下再松开空格或 RT 才让 AI 重新起步，避免反复自动摔车。
-- **运行与结算**　[房间](native/session.gd)压缩高频山路快照，修复同帧完赛、迟到包和重复结算。[关卡](native/ride/course_run.gd)保留复位前的有效踩踏和最长交替。实际复位计共同重试，暂停与重连不计。[HUD](native/hud.gd)复用弯道预测。详见 [V0.5-03 验收与首次失败记录](docs/qa/V0.5-03.md)。
-- **本机证据**　`builds/ride-flow.bop41sWw/` 下的 `final-physics.log` 有 32 组回归和 24 组帧率对照。Mac 同机双进程松岭与林间桥两条路线均通过，见 `finish.log`、`forest2.log`、`jump.log`。Mac 导出包通过接力、终点和重赛专项。窗口截图见[本机踏板](docs/qa/v05/pedal.png)和[结算样本](docs/qa/v05/team.png)。
-- **试玩包**　`builds/ride-flow.bop41sWw/out/0.5.0-03/Release/` 内有 macOS、Windows 两个 ZIP 和 SHA256SUMS。Mac 本地签名未公证，Windows 为交叉导出，解压后保持 EXE 和 PCK 同目录。构建产物不入 Git，其他电脑按[复测命令](#从仓库根目录复测)导出。
-- **下一步**　按[手册 V0.5-04](BigBike-双平台开发Prompt手册.md#v05)采集分段停滞、失误原因和各检查点重试，保留本轮双路线数据作对照。实体 Windows 和 Mac 交换房主与腿位，复测补踩、超时、重连和结算。客机输入按房主收到并应用的物理帧判定，延迟会缩短实际补救时间。实体双机、真实外网、实体手柄、真人教学体验和低配机性能待验。
+- [首关节奏](docs/qa/V0.5-04.md)与[完整冒险](docs/qa/V0.5-05.md)完成自动回放，两条路线均验证六处复位与两次回座。真人首通、跨机、实体手柄与外网待测。
+- [信号](docs/qa/V0.5.1-01.md)与[可选木闸接力](docs/qa/V0.5.1-02.md)已接入。1 / 2 / 3 发信号，Q 回应，F4 隐藏。CP04 合刹后松刹连续轮踩四脚，可提前开闸。
+- **下次从 [V0.5.1-03](docs/qa/V0.5.1-03.md) 继续**。已做分段复盘和建议。接着扩展 Session 的 quick_replay、_rematch 和 HUD 结算选择，让双方确认重试当前挑战或整关。保留失败后重新选路，隔离分段练习与全程存档，测试拒绝、倒计时掉线及连续重试。之后再做 V0.5.1-04。
+- 本机 `builds/adventure.mf78wnmj/` 的 `rebuilt-physics.log` 通过 32 组回归和 24 组帧率对照。首次导出包断桥专项只踩三脚，调整激活期领骑速度后重建，`final-gate.log` 验证开闸回座与唯一结算。最终两平台 ZIP 在 `final/0.5.1-review1/Release/`。Mac 本地签名未公证，Windows 交叉导出。按提交 SHA 查 Windows CI。
 
 ## 限时接力
 
 - **判定**　[曲柄](native/physics/crank.gd)只在有效发力时重置 `relay`。房主 60 Hz 计时，首次踩踏前为 −1。第 90 帧开始危险，第 131 帧仍可补踩，第 132 帧[输入层](native/ride/ride_controls.gd)拒绝迟到踩踏，[关卡](native/ride/course_run.gd)记一次跌落并恢复检查点。双方合刹或双轮离地只冻结尚未进入危险的计时。练习暂停及长断暂停冻结物理。
 - **体验**　[车辆](native/physics/bike.gd)通过[操控模型](native/physics/handling.gd)逐渐向上一脚侧倾，补踩后平滑扶正。[面板](native/hud.gd)依据同一份快照显示红条、剩余秒数和接力脚。关提示保留警告。[领骑和 AI](native/ride/riding_line.gd)在滑行时距上一次有效发力达到 1.2 秒后安排轻踩。真人操作见[说明](native/README.md#限时接力)。
 
-历史交付、首次失败与修复见[更新日志](CHANGELOG.md)和[上一版交接](https://github.com/p1ggy929/BigBike/blob/c65eae5/BigBike_HANDOFF.md)。以下复测命令对应当前构建。
+历史交付、首次失败与修复见[更新日志](CHANGELOG.md)和[上一版交接](https://github.com/p1ggy929/BigBike/blob/2805062/BigBike_HANDOFF.md)。以下复测命令对应当前构建。
 
 ## 从仓库根目录复测
 
@@ -38,8 +37,8 @@ macOS 如需复测基线导出包，在同一终端继续执行。
 
 ```sh
 export BB_OUT="$TMPDIR/out"
-tools/build.sh 0.5.0-03 Release both
-python3 tools/test_lan.py --app "$BB_OUT/0.5.0-03/Release/macos/BigBike.app/Contents/MacOS/BigBike" --finish
+tools/build.sh 0.5.1-review1 Release both
+python3 tools/test_lan.py --app "$BB_OUT/0.5.1-review1/Release/macos/BigBike.app/Contents/MacOS/BigBike" --finish
 ```
 
 Windows 对应的 PowerShell 命令如下。仅做源码验证可停在两项 Python 回归之后。
@@ -52,8 +51,8 @@ python tools/test_physics.py
 python tools/test_lan.py --app "$env:GODOT" --project native --finish
 python tools/test_lan.py --app "$env:GODOT" --project native --route forest
 python tools/test_lan.py --app "$env:GODOT" --project native --route forest-jump
-./tools/build.ps1 0.5.0-03 Release windows
-python tools/test_lan.py --app "$env:BB_OUT/0.5.0-03/Release/windows/BigBike.exe" --finish
+./tools/build.ps1 0.5.1-review1 Release windows
+python tools/test_lan.py --app "$env:BB_OUT/0.5.1-review1/Release/windows/BigBike.exe" --finish
 ```
 
 ## 修改入口与边界

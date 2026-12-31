@@ -10,6 +10,7 @@ var last := ""
 var started := 0
 const Pilot = preload("res://ride/riding_line.gd")
 var driving := false
+var try_gate := false
 var gate_tick := -1
 var previous := {}
 var token := -1
@@ -45,7 +46,10 @@ func ride() -> void:
 		previous.clear()
 		air_tick = 0
 	var side: int = room.seats[room.local_index()]-1
-	var cmd := Pilot.command(f, side, room.layout)
+	var cmd := Pilot.command(f, side, room.layout, previous.get("pedal",0) > 0)
+	if try_gate and f.has("trail") and f.trail.has("coop") and f.trail.coop[0] == 0 and f.trail.s >= 26.0 and f.trail.s <= 32.0:
+		cmd.brake = 1
+		cmd.pedal = 0
 	# Deliberately ride off the right edge once. Resume from the real checkpoint.
 	if not f.has("trail") and f.cp == 3 and f.falls == 0:
 		cmd.lean = int(side == 1)
@@ -66,6 +70,7 @@ func ride() -> void:
 
 func start(session: Node) -> void:
 	room = session
+	try_gate = "--bb-try-gate" in OS.get_cmdline_user_args()
 	root = OS.get_environment("BB_QA_DIR")
 	if not root.is_absolute_path() or not DirAccess.dir_exists_absolute(root):
 		get_tree().quit(2)
@@ -91,6 +96,19 @@ func _process(_delta: float) -> void:
 		last_command = cmd[0]
 		sequence += 1
 		match cmd[0]:
+			"call":
+				var code: Key = [KEY_1,KEY_2,KEY_3,KEY_Q,KEY_F4][int(cmd[1])]
+				key_event(code,true)
+				key_event(code,false)
+			"pad_call":
+				for down in [true,false]:
+					var event := InputEventJoypadButton.new()
+					event.button_index = [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_BACK][int(cmd[1])]
+					event.pressed = down
+					Input.parse_input_event(event)
+			"no_hints":
+				key_event(KEY_H,true)
+				key_event(KEY_H,false)
 			"click":
 				var hud := get_parent().get_node("HUD")
 				hud.address.text = "127.0.0.1"
@@ -192,11 +210,21 @@ func _process(_delta: float) -> void:
 			countdown_trace.append(room.countdown)
 	elif room.state != room.State.RUNNING or room.sample.get("done", false):
 		countdown_trace.clear()
+	var calls := []
+	for i in 2:
+		calls.append(room.calls.current(i, room.sample.get("tick",0)))
 	var state := JSON.stringify({
+		"calls":calls, "signals":get_parent().get_node("HUD").signals_visible,
+		"hints":get_parent().get_node("HUD").hints,
 		"countdown_trace": countdown_trace,
 		"drill":room.drill.mode, "passed":room.drill.passed,
 		"experience":Array(room.sample.get("experience", PackedInt32Array())),
 		"team":room.sample.get("team", {}),
+		"review":room.sample.get("review", {}),
+		"coop":Array(room.sample.get("trail",{}).get("coop",[])),
+		"timber":room.sample.get("trail",{}).get("timber",0),
+		"remaining":room.sample.get("trail",{}).get("left",0),
+		"segment_m":room.sample.get("trail",{}).get("s",0),
 		"stamp":room.sample.get("stamp",0), "rtt":snappedf(room.clock.rtt,0.1),
 		"paused":room.paused, "local":room.local_down, "settled":room.settlements,
 		"attempt":room.sample.get("attempt",0), "gate":room.sample.get("gate",0),

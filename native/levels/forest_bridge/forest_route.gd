@@ -1,7 +1,7 @@
 extends RefCounted
 ## The road, AI, checkpoints and scenery all sample this centreline (metres).
 const Route = preload("res://levels/trail_route.gd")
-const ID := &"forest_bridge_v3"
+const ID := &"forest_bridge_v4"
 const SHORT := &"jump"
 # 73 m approach, then a 4 m ramp. The gap follows the diagonal between decks.
 const LIP := 73.0 + sqrt(16.0 + 0.64 * 0.64)
