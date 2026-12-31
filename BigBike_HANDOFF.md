@@ -1,5 +1,13 @@
 # BigBike 开发交接
 
+## 当前交付 · 0.5.0-relay1
+
+玩法提交 [64651d0](https://github.com/p1ggy929/BigBike/commit/64651d0)，最新源码 [30e8f58](https://github.com/p1ggy929/BigBike/commit/30e8f58) 已同步到 main。交接时无开放 PR。两台电脑都要用协议 8。左脚起步，1.5 秒未接力就侧倾，红条出现后还有 0.7 秒补踩，错过则共同摔车并回检查点。具体判定、例外和修改入口见[限时接力](#限时接力)。
+
+- **试玩包**　本机目录 `builds/cadence.JKXwTRUx/final/0.5.0-relay1/Release/`。Mac 打开 `macos/BigBike.app`，Windows 解压 `BigBike-0.5.0-relay1-Windows.zip` 后保留同目录的 EXE 与 PCK。两包通过 ZIP 校验，manifest 源码摘要与 30e8f58 一致。构建产物不入 Git，其他电脑可按[复测命令](#从仓库根目录复测)重新导出。
+- **最终复测**　Mac 32 组回归、24 组帧率对照及源码双进程 `--finish` 全通过。Mac Release 已验证延迟读取、建房、客机补救与共同摔车。本机 `builds/cadence.JKXwTRUx/` 下见 `final-physics.log`、`final-lan.log`、`final-app-mail.log`、`relay.png`。
+- **接手先查**　[30e8f58 的 Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52905157667) 已通过 Debug，交接时 Release 仍在执行，物理回放待核对。此次仅更新交接，不会另触发 Windows CI。下一步用实体 Windows 和 Mac 互换房主及腿位，先补踩再故意超时，核对双方跌落数、检查点与延迟感受。未做实体跨端和外网验收。
+
 ## 联机测试命令读取
 
 - 基线 `64651d0` 的 [Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52904576786) 在 Debug 四组换位后，取消连接再建房时仍停留在首页，最后看到序号 96，日志缺少对应建房事件。未进入接力专项、Release 和物理步骤。首次失败缺少命令名和读取结果，无法确认 Windows 根因。
