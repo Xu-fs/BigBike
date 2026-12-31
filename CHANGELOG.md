@@ -4,10 +4,16 @@
 
 ## 未发布
 
+### 0.6.0-server1 · 分段练习与本机私房
+
+- 林间桥结算后选择整关或 CP04 至 CP06 分段，联网时双方同意才开始。分段失败可换路，成绩独立。断桥前 30 米增加低速提示。
+- 协议 12。专用服共用权威物理，支持双远端座位、信号、断线回座和多房隔离。目录和专用服仅监听本机，提供 HTTPS 与 WSS 演练选项，LAN 直连仍为 ENet。
+- Linux 服务端交叉导出，Mac 加载 PCK 复核。真实外网与真人验收待补。详见[交接](BigBike_HANDOFF.md)。
+
 ### 0.5.1-review1 · 林间桥协作与分段复盘
 
 - 修正 AI 和领骑重复踩踏，增加停滞位置、失误、重试和首次轮踩统计。改善闸灯、落点视野，增加双人信号及可选合刹轮踩开闸。终点可查看分段复盘。分段单独重试待开发。
-- 协议 10，林间桥 v4。两端使用同一构建，旧成绩按原配置保留。前版 [2805062 Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52935522166) 通过。详见[本轮交接](BigBike_HANDOFF.md)。
+- 协议 10，林间桥 v4。两端使用同一构建，旧成绩按原配置保留。前版 [2805062 Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52935522166) 通过。[1245d6f Windows CI](https://github.com/p1ggy929/BigBike/actions/runs/52942201608) 通过。详见[该版交接](https://github.com/p1ggy929/BigBike/blob/1245d6f/BigBike_HANDOFF.md)。
 
 ### 0.5.0-03 · 接力教学与团队结算
 

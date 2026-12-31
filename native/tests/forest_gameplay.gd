@@ -22,6 +22,15 @@ func frame(section: StringName, s: float, left: float, v: float, phase := 0) -> 
 func run() -> void:
 	var route := Forest.build()
 	check(route.validate(),"revised forest topology")
+	var slow := frame(Forest.SHORT,Forest.LIP-30,100,4.2)
+	slow.leg = 0
+	slow.active = -1
+	check("速度不足" in Challenges.action_tip(slow,0),"early speed check")
+	slow.speed = 7.5
+	check(not Challenges.below_jump_target(slow),"at target speed")
+	slow.speed = 4.2
+	slow.trail.s = Forest.LIP-8
+	check("下压" in Challenges.action_tip(slow,0),"loading takes priority")
 	var bends := route.find(&"bends")
 	var signs: Array[int] = []
 	for m in range(5, floori(bends.length_m())-5, 2):

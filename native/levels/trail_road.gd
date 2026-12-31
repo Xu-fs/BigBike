@@ -5,6 +5,7 @@ const MATERIALS := [Color("976e46"), Color("888985"), Color("655343")]
 const RAIL_LAYER := 2
 @export var segment: Segment
 var sections: Array[Dictionary] = []
+var collision_only := false
 var road_mesh: MeshInstance3D
 var floor_shape: CollisionShape3D
 var build_us := 0
@@ -51,14 +52,18 @@ func _ready() -> void:
 					rails.append(Transform3D(basis.scaled_local(Vector3(0.12,0.85,from.distance_to(to)+0.025)),
 						(from+to)*0.5+Vector3.UP*0.425))
 			a = b
+	floor_shape = CollisionShape3D.new()
 	strip.generate_normals()
 	strip.index()
-	road_mesh = MeshInstance3D.new()
-	road_mesh.mesh = strip.commit()
-	road_mesh.material_override = _material()
-	add_child(road_mesh)
-	floor_shape = CollisionShape3D.new()
-	floor_shape.shape = road_mesh.mesh.create_trimesh_shape()
+	# Mesh.create_trimesh_shape snaps vertices. Use that identical conversion
+	# for both builds, retaining the render mesh only on desktop.
+	var surface_mesh := strip.commit()
+	floor_shape.shape = surface_mesh.create_trimesh_shape()
+	if not collision_only:
+		road_mesh = MeshInstance3D.new()
+		road_mesh.mesh = surface_mesh
+		road_mesh.material_override = _material()
+		add_child(road_mesh)
 	add_child(floor_shape)
 	if not rails.is_empty():
 		_add_rails(rails)
@@ -83,19 +88,21 @@ func _add_rails(transforms: Array[Transform3D]) -> void:
 	body.collision_layer = RAIL_LAYER
 	body.collision_mask = 0
 	add_child(body)
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.mesh = BoxMesh.new()
-	batch.instance_count = transforms.size()
-	for i in transforms.size():
-		var t := transforms[i]
-		batch.set_instance_transform(i,t)
+	for t in transforms:
 		var box := BoxShape3D.new()
 		box.size = t.basis.get_scale()
 		var collider := CollisionShape3D.new()
 		collider.shape = box
 		collider.transform = t.orthonormalized()
 		body.add_child(collider)
+	if collision_only:
+		return
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = BoxMesh.new()
+	batch.instance_count = transforms.size()
+	for i in transforms.size():
+		batch.set_instance_transform(i,transforms[i])
 	var visual := MultiMeshInstance3D.new()
 	visual.multimesh = batch
 	var material := StandardMaterial3D.new()

@@ -36,8 +36,11 @@ func step(cp: int, tick: int, s: float, crank: Crank, waiting_at_gate: bool) -> 
 		row.stall_m = roundi(_anchor)
 
 func retry(cp: int, cause: String, s: float) -> void:
+	_row(cp).retries += 1
+	record_cause(cp, cause, s)
+
+func record_cause(cp: int, cause: String, s: float) -> void:
 	var row := _row(cp)
-	row.retries += 1
 	row.causes[cause] = row.causes.get(cause,0) + 1
 	row.last_m = roundi(s)
 	_last_misses = 0

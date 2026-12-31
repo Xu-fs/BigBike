@@ -142,7 +142,11 @@ func _on_state() -> void:
 		intro_active = false
 	if seen_attempt != room.attempt:
 		local_input.clear()
-	if riding == (room.state == Room.State.RUNNING):
+	if room.state != Room.State.RUNNING and not riding:
+		_place_preview()
+		_update_camera()
+		return
+	if riding and room.state == Room.State.RUNNING:
 		return
 	riding = not riding
 	local_input.clear()
@@ -153,11 +157,16 @@ func _on_state() -> void:
 	if not riding:
 		$Trail.show_gate(-1)
 		seen_attempt = 0
-		$Rider.transform = Transform3D.IDENTITY
+		_place_preview()
 		$Rider.pose(0.44)
 		for i in 2:
 			$Trail.show_contact(i,Vector3.ZERO,false)
 	_update_camera()
+
+func _place_preview() -> void:
+	$Rider.transform = Transform3D.IDENTITY
+	if room.run.trial and room.state == Room.State.COUNTDOWN:
+		$Rider.position = room.route.find(&"gate").sample(Room.TrailRoute.ENTRY).center
 
 func _process(delta: float) -> void:
 	# Gate and HUD consume the same accepted authority sample, including restores.
@@ -168,9 +177,10 @@ func _process(delta: float) -> void:
 		# Local-only camera during the existing three-second countdown.
 		if $HUD.intro_enabled and intro_elapsed < 3.0:
 			var t := smoothstep(0.0,1.0,clampf(intro_elapsed/2.7,0.0,1.0))
-			var target := Vector3(0,0.9,-9).lerp(Vector3(0,0.917,0),t)
+			var origin: Vector3 = $Rider.position
+			var target := origin + Vector3(0,0.9,-9).lerp(Vector3(0,0.917,0),t)
 			var near := target + Vector3.BACK.rotated(Vector3.RIGHT,-0.19).rotated(Vector3.UP,1.03)*3.52
-			camera.position = Vector3(8,8,8).lerp(near,t)
+			camera.position = (origin + Vector3(8,8,8)).lerp(near,t)
 			camera.look_at(target)
 			camera.h_offset = -0.75
 		else:

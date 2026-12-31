@@ -44,6 +44,27 @@ func run() -> void:
 		var collision: PackedVector3Array = road.floor_shape.shape.get_faces()
 		check(draw == collision and not draw.is_empty(), "same triangles")
 		print("ROAD ",road.segment.segment_id," sections=",road.sections.size()," triangles=",draw.size()/3," build_us=",road.build_us)
+	var forest := preload("res://levels/forest_bridge/forest_route.gd").build()
+	for segment in forest.segments:
+		var desktop := Road.new()
+		var server := Road.new()
+		server.collision_only = true
+		for road in [desktop,server]:
+			road.segment = segment
+			root.add_child(road)
+		check(server.road_mesh == null and server.find_children("*","VisualInstance3D",true,false).is_empty(),"no visuals")
+		var faces: PackedVector3Array = server.floor_shape.shape.get_faces()
+		var original: PackedVector3Array = desktop.floor_shape.shape.get_faces()
+		if faces != original:
+			print("FACES ",faces.size()," ", original.size()," ",faces.slice(0,3)," ",original.slice(0,3))
+		check(faces == original,"server triangles")
+		var a := desktop.find_children("*","CollisionShape3D",true,false)
+		var b := server.find_children("*","CollisionShape3D",true,false)
+		check(a.size() == b.size(),"rail count")
+		for i in range(1,mini(a.size(),b.size())):
+			check(a[i].transform == b[i].transform and a[i].shape.size == b[i].shape.size,"rail dimensions")
+		desktop.free()
+		server.free()
 	var peak_error := 0.0
 	for i in 101:
 		var f := crest.segment.sample(crest.segment.length_m()*(0.002+0.996*i/100.0))

@@ -41,7 +41,9 @@ var reservation: Label
 var feedback: Label
 var route: Label
 var controls: Label
+var meter_start := 0.0
 var replay: Button
+var retry_section: Button
 const Navigation = preload("res://menu_navigation.gd")
 var pad := false
 var leave_button: Button
@@ -155,7 +157,15 @@ func _button(title: String, y: int, action: Callable, main := false, x := 44, wi
 
 func _join() -> void:
 	address.release_focus()
-	room.join(address.text.strip_edges())
+	var value := address.text.strip_edges()
+	if room.route and room.route.route_id == Forest.ID and not "." in value:
+		if value.is_empty():
+			room.notice = Room.Directory.ERRORS.INVALID
+			room.changed.emit()
+		else:
+			room.private_room(value)
+	else:
+		room.join(value)
 
 func show_pad(enabled: bool) -> void:
 	if pad == enabled:
@@ -177,6 +187,11 @@ func navigate(event: InputEvent) -> bool:
 			return true
 		if kind != Room.Signals.NONE and signals_visible:
 			room.send_signal_request(kind)
+			return true
+	if running and room.sample.get("done",false) and room.can_retry_section():
+		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T) \
+				or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y):
+			room.quick_replay(Room.Replay.TRIAL)
 			return true
 	var action := Navigation.intent(event)
 	if action.is_empty():
@@ -239,7 +254,7 @@ func navigate(event: InputEvent) -> bool:
 func _practice_menu(side: int) -> void:
 	var n := room.drill.mode
 	if room.paused:
-		_label("已暂停    ·    " + Drill.TITLES[n], 210, 23)
+		_label("已暂停    ·    " + ("分段练习" if room.run.trial else Drill.TITLES[n]), 210, 23)
 		_label("保留当前位置与选腿，继续后倒数三秒", 266, 16, GREY)
 	elif room.route and room.route.route_id == Forest.ID:
 		var fast := room.run.trail.preferred_exit == Forest.SHORT
@@ -266,6 +281,8 @@ func _practice_menu(side: int) -> void:
 		summary = room.records.error
 	elif best:
 		summary = "最佳 %.2f 秒    ·    上次 %.2f 秒    ·    %d 次" % [best.best/60.0, best.last/60.0, best.wins]
+	if room.run.trial:
+		summary = "分段练习  CP04 → CP06  ·  不计入全程最佳"
 	_label(summary, 325, 15, WHITE)
 	for s in [1, 2]:
 		var btn := _button(("我 · " if side == s else "AI · ") + ROLE[s], 360,
@@ -346,19 +363,25 @@ func _rebuild() -> void:
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label(("单人练习" if room.practice else "双人协作") + "    /    " + room.layout.title, 158, 19, GREY)
-	_label("V0.5.0   •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V0.6.0   •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("方向键选择    A 确认    B 返回" if pad else "方向键选择    Enter 确认    Esc 返回", 682, 14, GREY)
 	if home:
 		_button("单人练习    ·    AI 队友", 210, room.start_practice)
-		_label("局域网联机", 284, 20)
-		_button("创建房间    →", 319, room.host, true)
+		var forest := room.route != null and room.route.route_id == Forest.ID
+		address.placeholder_text = "局域网 IP 或 8 位房间码" if forest else "房主的局域网 IP"
+		_label("局域网 / 本机专用服" if forest else "局域网联机", 284, 20)
+		if forest:
+			_button("创建房间",319,room.host,true,44,159)
+			_button("创建私房",319,room.private_room,false,215,159)
+		else:
+			_button("创建房间    →", 319, room.host, true)
 		_label("或加入队友的房间", 384, 16, GREY)
 		_button("加入房间", 479, _join)
 		var note := _label(room.notice if room.notice else "两台电脑连接同一局域网，使用相同构建。", 553, 16, ORANGE if room.notice else GREY)
 		note.size.x = 330
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if room.notice and (room.host_retry or room.retry_address):
-			var again := _button("重新建房" if room.host_retry else "重新连接", 605, room.retry if room.host_retry else _join)
+			var again := _button("重新建房" if room.host_retry else "重新连接", 605, room.retry if room.host_retry or room.room_code else _join)
 			again.size.y = 39
 		elif not room.route or room.route.route_id == Forest.ID:
 			_button("选择地图    →", 599, _switch_map).size.y = 43
@@ -366,7 +389,7 @@ func _rebuild() -> void:
 	var exit_title := "取消连接" if room.state == Room.State.CONNECTING else "离开房间"
 	_button("退出练习" if room.practice else exit_title, 568, room.leave)
 	if room.state == Room.State.CONNECTING:
-		_label("正在连接队友…", 282, 24)
+		_label(room.notice if room.directory else "正在连接队友…", 282, 22)
 		return
 	var me := room.local_index()
 	var side := room.seats[me]
@@ -375,7 +398,7 @@ func _rebuild() -> void:
 		if room.practice:
 			_practice_menu(side)
 			return
-		_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.guest else "      1 / 2"), 222, 24)
+		_label(("我是房主" if room.server else "我是队员") + ("      2 / 2" if room.paired() else "      1 / 2"), 222, 24)
 		var mode: String = ["关闭","标准","入门"][room.assist]
 		var switch_key := "   Y 切换" if pad else "   B 切换"
 		_label("辅助 · "+mode+(switch_key if room.server and not room.paused else ""),291,15,ORANGE)
@@ -386,7 +409,7 @@ func _rebuild() -> void:
 			ips.tooltip_text = ips.text
 			ips.mouse_filter = Control.MOUSE_FILTER_STOP
 		else:
-			_label("已连接    " + address.text, 264, 16, GREY)
+			_label("本机房间码    " + room.room_code if room.room_code else "已连接    " + address.text, 264, 16, GREY)
 		_label("已暂停 · 原腿保留，请重新准备" if room.paused else "点击选择你控制的一侧", 321, 17)
 		for s in [1, 2]:
 			var pick := "我 · " if s == side else ("队友 · " if s == other else "")
@@ -395,17 +418,22 @@ func _rebuild() -> void:
 			if side == s:
 				btn.add_theme_stylebox_override("normal", _style(COLORS[s]))
 		var status := "队友已准备" if room.ready_flags[1-me] else "等待队友准备"
-		if not room.guest:
+		if not room.paired():
 			status = "等待队友加入…" if not room.notice else room.notice
 		var label := _label(status, 434, 16, GREY)
 		if room.paused and room.server and not room.guest:
 			reservation = label
-		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.guest or side == 0
+		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.paired() or side == 0
 	else:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label(("AI 控制" if room.practice else "队友控制") + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
-		_label(Drill.TITLES[room.drill.mode] + "    ·    左脚先踩" if room.practice else "即将进入山路" if room.route else "即将进入八字训练场", 468, 19)
+		var start_title := "即将进入山路" if room.route else "即将进入八字训练场"
+		if room.run.trial:
+			start_title = "分段练习  CP04 → CP06  ·  左脚先踩"
+		elif room.practice:
+			start_title = Drill.TITLES[room.drill.mode] + "    ·    左脚先踩"
+		_label(start_title,468,19)
 		_label("1.5 秒内换脚，红条消失前还能补踩", 510, 16, GREY)
 
 func _bar(pos: Vector2, size: Vector2, tint: Color) -> ColorRect:
@@ -427,6 +455,14 @@ func _dashboard() -> void:
 	_bar(Vector2(28,26),Vector2(panel_width,112),Color("0a1c23eb"))
 	_bar(Vector2(28,26),Vector2(6,88),COLORS[side])
 	var title: String = Drill.TITLES[room.drill.mode] if room.practice else room.layout.title
+	meter_start = 0.0
+	if room.run.trial:
+		title = "分段 CP04–06"
+		meter_start = Room.TrailRoute.ENTRY
+		var segment := room.route.find(room.route.first)
+		for i in Room.CourseRun.TRIAL_START:
+			meter_start += segment.length_m()
+			segment = room.route.find(segment.successors[0])
 	_label(title + "     /     我的" + ROLE[side], 35, 17, COLORS[side], 52)
 	stats = _label("",62,24,WHITE,52)
 	route = _label("",99,17,GREY,52)
@@ -565,7 +601,7 @@ func _process(_delta: float) -> void:
 		route.text = "%s    CP %02d    跌落 %d" % [section,f.cp,f.falls]
 	else:
 		route.text = "%s    CP %02d    尝试 %d    跌落 %d" % [section,f.cp,f.attempt,f.falls]
-	meter.size.x = panel_width * (clampf(m/f.trail.total,0,1) if f.has("trail") else Guide.progress(room.layout, f.gate, m))
+	meter.size.x = panel_width * (clampf(inverse_lerp(meter_start,f.trail.total,m),0,1) if f.has("trail") else Guide.progress(room.layout, f.gate, m))
 	controls.text = "%s 压弯    S 制动    W 下压    R 双人复位    H 提示    F3 接地    C 震动%s" % [("A" if leg==0 else "D"), "开" if get_parent().chase.shake else "关"]
 	if room.practice:
 		var elapsed := room.drill.ticks / 60.0
@@ -729,18 +765,34 @@ func _update_experience(f: Dictionary) -> void:
 	if not hints:
 		toast.modulate.a = 0.0
 
+func _show_votes() -> void:
+	if room.practice:
+		return
+	var me := room.local_index()
+	var mine := room.choices[me]
+	var other := room.choices[1-me]
+	var names := ["未选择","整关","分段"]
+	var help := "选项不同，请重新选择" if mine and other and mine != other else "双方选定同一项后开始"
+	finish_vote.text = "我  %s    ·    队友  %s        %s" % [names[mine],names[other],help]
+	replay.text = "撤销整关" if mine == Room.Replay.FULL else "重试整关"
+	if room.can_retry_section():
+		retry_section.text = "撤销分段" if mine == Room.Replay.TRIAL else "练习 CP04–06"
+
 func _show_result(f: Dictionary, full: bool) -> void:
 	if is_instance_valid(finish_panel):
-		if not room.practice:
-			var voted: bool = room.ready_flags[room.local_index()]
-			finish_vote.text = "等待队友确认  ·  %d / 2" % room.ready_flags.count(true)
-			replay.text = "取消重赛确认" if voted else "再次挑战"
+		_show_votes()
 		return
 	var data: PackedInt32Array = f.get("experience", PackedInt32Array())
 	var ticks := room.drill.ticks if room.practice and not full else (int(data[0]) if not data.is_empty() else 0)
-	var passed := full or room.drill.passed
+	var trial := room.run.trial
+	var failure: String = f.get("trial_failure","")
+	var passed := failure.is_empty() and (full or room.drill.passed)
 	var result := ""
-	if full and ticks > 0:
+	if trial:
+		result = "分段练习  ·  不计入全程最佳"
+		if failure:
+			result = Experience.reason(failure).get_slice(" · ",0) + "  ·  可重新选路"
+	elif full and ticks > 0:
 		var key := Experience.record_revision(room.config_id(), f, room.practice)
 		race_records.open(room.layout, key)
 		var side := room.seats[room.local_index()]
@@ -759,23 +811,28 @@ func _show_result(f: Dictionary, full: bool) -> void:
 	content.add_child(finish_panel)
 	_bar(Vector2(306,92),Vector2(668,536),Color("091c24fa"))
 	_bar(Vector2(306,92),Vector2(668,5),Color("9df6d0") if passed else ORANGE)
-	_label("挑战完成" if passed else "继续练习",116,32,WHITE,336)
+	var title := "挑战完成" if passed else "继续练习"
+	if trial:
+		title = "分段练习完成" if passed else "分段练习结束"
+	_label(title,116,32,WHITE,336)
 	var name := room.layout.title
-	if f.has("trail") and f.trail.route == Forest.ID:
+	if f.has("trail") and f.trail.route == Forest.ID and f.trail.path.size() > 5:
 		name += "  /  " + ("断桥捷径" if Forest.SHORT in f.trail.path else "缓坡绕行")
 	_label(name if full else Drill.TITLES[room.drill.mode],166,18,GREY,336)
 	_label(Experience.time_text(ticks),199,47,Color("9df6d0") if passed else ORANGE,336)
 	_label(result if not result.is_empty() else "本轮用时",260,18,WHITE,336)
 	if full:
 		team_line = _label("最长连续交替  %d 脚      共同重试  %d 次" % [f.team.best, f.team.retries],298,20,WHITE,336)
-		_label("全程左脚 %d 次   ·   右脚 %d 次   ·   跌落 %d 次   ·   跳跃 %d 次" % [f.team.left,f.team.right,f.falls,f.jumps],331,16,GREY,336)
+		_label("本轮左脚 %d 次   ·   右脚 %d 次   ·   跌落 %d 次   ·   跳跃 %d 次" % [f.team.left,f.team.right,f.falls,f.jumps],331,16,GREY,336)
 		var rows: Array = f.get("review",{}).get("segments",[])
-		if rows.size() == 7:
+		if rows.size() > 4:
 			var gate: Dictionary = rows[4]
 			var outcome := "开闸 %d / %d 次" % [gate.unlocks,gate.windows] if gate.windows else "常规通行"
+			if failure and f.cp == Room.CourseRun.TRIAL_START and not gate.windows:
+				outcome = "未通过"
 			_bar(Vector2(644,118),Vector2(302,130),Color("19363d"))
 			_label("木闸  ·  " + outcome,130,17,Color("9df6d0"),660)
-			_label("首次轮踩  " + Experience.time_text(f.review.first_pair),160,16,WHITE,660)
+			_label("首次轮踩  " + (Experience.time_text(f.review.first_pair) if f.review.first_pair else "未完成"),160,16,WHITE,660)
 			var advice := _label(Experience.advice(rows),190,15,GREY,660)
 			advice.size.x = 270
 			advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -786,16 +843,26 @@ func _show_result(f: Dictionary, full: bool) -> void:
 			var col := i % 4
 			var row := int(i/4)
 			var x := 336 + col*155
-			var y := 364 + row*52 if rows.size() == 7 else 397 + row*34
-			_label("%s  %s" % ["终点" if i == splits.size()-1 else "CP%02d" % (i+1),splits[i]],y,16,WHITE,x)
-			if i < rows.size():
-				_label("空踩 %d  ·  重试 %d" % [rows[i].misses,rows[i].retries],y+21,14,GREY,x)
+			var y := 364 + row*52 if rows.size() > 4 else 397 + row*34
+			var idx := i + (Room.CourseRun.TRIAL_START if trial else 0)
+			var end := "CP%02d" % (idx+1)
+			if i == splits.size()-1:
+				end = ("中止" if failure else end) if trial else "终点"
+			_label("%s  %s" % [end,splits[i]],y,16,WHITE,x)
+			if idx < rows.size():
+				_label("空踩 %d  ·  重试 %d" % [rows[idx].misses,rows[idx].retries],y+21,14,GREY,x)
 	else:
 		_label("本轮左脚 %d 次   ·   右脚 %d 次" % f.valid,302,17,GREY,336)
 		_label(_ride_hint(room.drill.result),367,18,WHITE,336)
-	finish_vote = _label(("即刻开始下一轮" if full else "返回练习准备页") if room.practice else "两人确认后开始下一轮",475,17,GREY,336)
-	replay = _button("再次挑战" if full else "再练一次",518,room.quick_replay if full else room.repeat_practice,true,336,380)
-	_button("退出练习" if room.practice else "离开房间",518,room.leave,false,732,212)
-	_label("Enter 再挑战    Esc 返回" if not pad else "A 再挑战    B 返回",585,15,GREY,336)
+	finish_vote = _label(("选择下一轮，或退出练习" if full else "返回练习准备页") if room.practice else "两人确认后开始下一轮",475,17,GREY,336)
+	var section := room.can_retry_section()
+	replay = _button("重试整关" if full else "再练一次",518,room.quick_replay if full else room.repeat_practice,true,336,174 if section else 380)
+	var keys := "A 再挑战    B 返回" if pad else "Enter 再挑战    Esc 返回"
+	if section:
+		retry_section = _button("练习 CP04–06",518,room.quick_replay.bind(Room.Replay.TRIAL),false,524,222)
+		keys = "A 整关    Y 分段    B 返回" if pad else "Enter 整关    T 分段    Esc 返回"
+	_button("退出练习" if room.practice else "离开房间",518,room.leave,false,760 if section else 732,184 if section else 212)
+	_label(keys,585,15,GREY,336)
+	_show_votes()
 	finish_panel.size = Vector2(1280,720)
 	leave_button.visible = false

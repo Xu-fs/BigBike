@@ -125,6 +125,9 @@ func _process(_delta: float) -> void:
 			"mute": room.muted = cmd[1]=="1"
 			"drop": room._lost()
 			"rematch": room.quick_replay()
+			"section":
+				key_event(KEY_T,true)
+				key_event(KEY_T,false)
 			"test_finish":
 				# Explicit QA mailbox only: inject a terminal authority state to
 				# exercise the finish/rematch wire flow without a four-minute lap.
@@ -148,12 +151,19 @@ func _process(_delta: float) -> void:
 				room.outgoing += 1
 				room._inputs.rpc_id(1,[PackedInt64Array([room.attempt-1,9999,room.host_time(),1000,0,0,0,0])])
 			"drive":
-				if room.server and room.run.trail and "--bb-jump" in OS.get_cmdline_user_args():
-					room.run.trail.preferred_exit = &"jump"
+				if room.server and room.run.trail:
+					if cmd.size() == 2 and cmd[1] in ["jump","creek"]:
+						room.run.trail.preferred_exit = StringName(cmd[1])
+					elif "--bb-jump" in OS.get_cmdline_user_args():
+						room.run.trail.preferred_exit = &"jump"
 				driving = true
 				events.clear()
 				landed = false
 				token = -1
+			"coast":
+				driving = false
+				key_event(KEY_SPACE,false)
+			"private": room.private_room(cmd[1] if cmd.size() > 1 else "")
 			"host": room.host()
 			"join":
 				started = Time.get_ticks_msec()
@@ -166,6 +176,7 @@ func _process(_delta: float) -> void:
 				room.join("127.0.0.1")
 			"leave": room.leave()
 			"bad": room.protocol -= 1
+			"good": room.protocol = room.Info.PROTOCOL
 			"config":
 				match cmd[1]:
 					"road":
@@ -213,12 +224,17 @@ func _process(_delta: float) -> void:
 	var calls := []
 	for i in 2:
 		calls.append(room.calls.current(i, room.sample.get("tick",0)))
+	if not room.room_code.is_empty() and not FileAccess.file_exists(root.path_join("invite")):
+		var invite := FileAccess.open(root.path_join("invite"),FileAccess.WRITE)
+		invite.store_string(room.room_code)
+		invite.close()
 	var state := JSON.stringify({
 		"calls":calls, "signals":get_parent().get_node("HUD").signals_visible,
 		"hints":get_parent().get_node("HUD").hints,
 		"countdown_trace": countdown_trace,
 		"drill":room.drill.mode, "passed":room.drill.passed,
 		"experience":Array(room.sample.get("experience", PackedInt32Array())),
+		"trial":room.run.trial, "choices":room.choices, "failure":room.sample.get("trial_failure",""),
 		"team":room.sample.get("team", {}),
 		"review":room.sample.get("review", {}),
 		"coop":Array(room.sample.get("trail",{}).get("coop",[])),
@@ -249,7 +265,7 @@ func _process(_delta: float) -> void:
 		"cursor":room.playback.cursor, "delay_ms":room.clock.delay(),
 		"buffer_ms":0 if room.server else room.Playback.BUFFER_MS,
 		"seq": sequence, "command": last_command, "deferred_reads": deferred_reads,
-		"state": room.state, "guest": room.guest, "role": room.seats,
+		"slot":room.local_index(), "paired":room.paired(), "state": room.state, "guest": room.guest, "role": room.seats,
 		"assist":room.assist, "flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
 		"side": room.last_side, "seconds":room.countdown, "notice":room.notice,
 		"angle":snappedf(get_parent().yaw, 0.001)

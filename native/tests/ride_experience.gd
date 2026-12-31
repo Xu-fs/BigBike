@@ -186,7 +186,32 @@ func run() -> void:
 	check(Experience.record_revision(room.config_id(),shortcut,true) != revision,"separate branch records")
 	check(Experience.record_revision(room.config_id(),final,false) != revision,"separate cooperative records")
 	await snap("settlement")
+	room.records.record(Room.Drill.FULL,1,room.assist,4200)
+	var old_score := room.records.lookup(Room.Drill.FULL,1,room.assist)
+	var pad := InputEventJoypadButton.new()
+	pad.pressed = true
+	pad.button_index = JOY_BUTTON_Y
+	check(hud.navigate(pad) and room.run.trial,"Y starts trial from settlement")
+	check(current_scene.get_node("Rider").position.z < -450,"countdown at trial start")
+	for i in 3:
+		room.tick_at = 0
+		room._process(0)
+	check(room.sample.cp == 4 and room.sample.trail.segment == &"gate","trial starts at gate")
+	hud._process(0)
+	check(hud.meter.size.x < 1.0, "section meter begins at zero")
+	var left := Experience.remaining(room.layout,room.sample)
+	check(left > 200 and left < 300,"remaining stops at CP06")
+	room.bike.crank.relay = Room.Bike.Crank.FALL_TICKS
+	room._physics_process(0.0)
+	hud._process(0)
+	check(room.sample.done and room.sample.trial_failure == "relay","trial failure settles")
+	check(room.sample.review.segments[4].causes == {"relay":1},"failure on current segment")
+	check(room.sample.review.segments[4].retries == room.sample.team.retries,"failure is not another retry")
+	check(room.records.lookup(Room.Drill.FULL,1,room.assist) == old_score,"practice untouched")
+	check(hud.race_records.lookup(Room.Drill.FULL,1,room.assist) == best,"finish untouched")
+	await snap("trial-failed")
 	room.quick_replay()
+	check(not room.run.trial and room.run.checkpoint == 0, "exit trial on full replay")
 	check(hud.coach.previous.is_empty() and room.run.retries == 0, "clean tutorial and counters on replay")
 	check(room.state == Room.State.COUNTDOWN and room.run.ride_ticks == 0 and room.seats == [1,2], "practice quick replay")
 	room.leave()

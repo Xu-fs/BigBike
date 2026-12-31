@@ -5,6 +5,7 @@ const Guide = preload("res://turn_guide.gd")
 const SEED := 42861
 var failed := false
 var legacy := "--legacy-guide" in OS.get_cmdline_user_args()
+var interval := 3 if "--hz20" in OS.get_cmdline_user_args() else 2
 var tape := {}
 var path: Array[Dictionary] = []
 
@@ -69,7 +70,7 @@ func replay(rtt: int, loss: int, step: int) -> Dictionary:
 		var up := maxi(0, rtt/2 + random.randi_range(-jitter,jitter))
 		var lost_down := random.randf()*100 < loss
 		var lost_up := random.randf()*100 < loss
-		if tick%2 == 0 and not lost_down:
+		if tick%interval == 0 and not lost_down:
 			snapshots.append([now+down,f])
 		for item in snapshots.duplicate():
 			if item[0] <= now:

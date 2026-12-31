@@ -20,11 +20,7 @@ func run() -> void:
 	check(Timber.advance(Timber.LOWER-1, &"gate", Timber.AT) == Timber.LOWER-1, "occupied gate")
 	check(Timber.advance(Timber.LOWER-1, &"gate", Timber.AT+2) == Timber.LOWER, "gate clears")
 	check(not Timber.blocked(Timber.LOWER-1,56,59) and Timber.blocked(Timber.LOWER,56,59), "swept gate")
-	for seg in route.segments:
-		var road := Room.TrailRoad.new()
-		road.segment = seg
-		root.add_child(road)
-	await physics_frame
+	await add_roads()
 	var idle := at_checkpoint(&"")
 	for i in 100:
 		await physics_frame
@@ -55,6 +51,13 @@ func run() -> void:
 		await crossing(Forest.SHORT,speed)
 	print("forest obstacle checks finished")
 	quit(int(failed))
+
+func add_roads() -> void:
+	for seg in route.segments:
+		var road := Room.TrailRoad.new()
+		road.segment = seg
+		root.add_child(road)
+	await physics_frame
 
 func at_checkpoint(branch: StringName) -> Room:
 	var room := Room.new()

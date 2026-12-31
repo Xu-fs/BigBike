@@ -11,6 +11,15 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	var limits := Room.new()
+	limits.dedicated = true
+	limits.connections.assign([10,20])
+	for i in Room.RPC_CAPS.control:
+		check(limits._allow(10,"control",0),"control budget")
+	check(not limits._allow(10,"control",999) and limits._allow(20,"control",999),"isolated budgets")
+	check(limits._allow(10,"input",999) and limits._allow(10,"control",1000),"control recovery")
+	check(not limits._allow(30,"input",1000),"unknown peer")
+	limits.free()
 	var calls := Room.Signals.new()
 	check(calls.apply(0, Room.Signals.COAST, -1, 0), "open signal")
 	check(not calls.apply(0, Room.Signals.BRAKE, -1, 35), "cooldown")

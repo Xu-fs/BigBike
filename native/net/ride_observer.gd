@@ -19,6 +19,8 @@ func _process(_delta: float) -> void:
 	print("BB_PAIR ", JSON.stringify({
 		"build": Room.Info.BUILD, "protocol": room.protocol, "config": room.room_config,
 		"os": OS.get_name(), "host": room.server, "seat": room.seats[room.local_index()],
+		"slot":room.local_index(), "trial":room.run.trial, "route":f.get("trail",{}).get("route",""),
+		"elapsed":int(f.experience[0]), "branch":f.get("trail",{}).get("path",[]),
 		"at": room.host_time(), "tick": f.tick, "attempt": f.attempt, "paused": room.paused,
 		"rtt": snappedf(room.clock.rtt,0.1), "phase": get_parent().get_node("Rider").phase,
 		"source": f.angle, "valid": f.valid, "gate": f.gate, "cp": f.cp,

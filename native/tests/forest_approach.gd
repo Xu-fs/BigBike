@@ -56,6 +56,14 @@ func run() -> void:
 		if root.get_texture().get_image().save_png(out.path_join(String(id)+".png")) != OK:
 			quit(1)
 			return
+	room.sample.speed = 4.2
+	for i in 4:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	if "速度不足" not in current_scene.get_node("HUD").cue.text or root.get_texture().get_image().save_png(out.path_join("low-speed.png")) != OK:
+		printerr("FAIL missing speed cue")
+		quit(1)
+		return
 	# Frozen presentation fixture. No endpoint and no authority changes.
 	room.practice = false
 	room.guest = 42

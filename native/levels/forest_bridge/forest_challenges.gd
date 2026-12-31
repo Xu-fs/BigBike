@@ -12,6 +12,7 @@ const SPRINT_LENGTH := 34.0
 const LOAD_DISTANCE := 9.0
 const RELEASE_DISTANCE := 1.4
 const JUMP_KMH := 27
+const SPEED_CHECK_M := 30.0
 
 static func phase(f: Dictionary) -> StringName:
 	var t: Dictionary = f.trail
@@ -81,6 +82,9 @@ static func pedal_role(f: Dictionary, leg: int) -> String:
 		return "你发力，踩到底再松开"
 	return "轮到你踩" if f.leg == leg else "等队友，准备接力"
 
+static func below_jump_target(f: Dictionary) -> bool:
+	return phase(f) == &"approach" and Forest.LIP - f.trail.s <= SPEED_CHECK_M and f.speed * 3.6 < JUMP_KMH
+
 static func action_tip(f: Dictionary, leg: int = -1) -> String:
 	match phase(f):
 		&"bends":
@@ -90,6 +94,8 @@ static func action_tip(f: Dictionary, leg: int = -1) -> String:
 				return "湿木板打滑 · 松踩踏与压弯，平稳制动"
 			return "湿木板 · 双人轻按 S 减速" if brake(f) else "低抓地力 · 稳住方向，约 13 km/h"
 		&"approach":
+			if below_jump_target(f):
+				return "速度不足，轮踩到 %d km/h · %s" % [JUMP_KMH,pedal_role(f,leg)]
 			return "断桥加速 · "+pedal_role(f,leg) if f.trail.s>12.0 else "进入捷径 · 回正车身"
 		&"load":
 			return "双方按住 W 下压 · %d / 2" % f.crouching

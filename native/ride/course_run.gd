@@ -24,6 +24,10 @@ var retries := 0
 var prior_strokes: Array[int] = [0, 0]
 var prior_best := 0
 var layout: Layout
+const TRIAL_START := 4
+const TRIAL_END := 6
+var trial := false
+var trial_failure := ""
 var checkpoint := 0
 var gate := 0
 var falls := 0
@@ -38,6 +42,26 @@ func _init(course: Layout, route: Trail.Route = null) -> void:
 	layout = course
 	if route:
 		trail = Trail.new(route)
+
+func start_trial() -> void:
+	# Rebuild the unique prefix so recovery, fork selection and distances
+	# use the same cursor as a full run. Do not credit any skipped splits.
+	assert(trail and trail.route.route_id == Forest.ID and checkpoint == 0)
+	while checkpoint < TRIAL_START:
+		trail.completed_m += trail.current.length_m()
+		trail.current = trail.route.find(trail.current.successors[0])
+		trail.history.append(trail.current.segment_id)
+		checkpoint += 1
+	gate = checkpoint
+	trail.preferred_exit = &"creek"
+	trail.restore()
+	trial = true
+
+func end_trial(cause: String) -> void:
+	trial_failure = cause
+	stats.record_cause(checkpoint, cause, trail.s)
+	split_ticks.append(ride_ticks)
+	finished = true
 
 func begin_attempt(cause: String) -> float:
 	reason = cause
@@ -127,7 +151,7 @@ func advance(bike: Bike) -> String:
 					return "gap"
 		checkpoint = trail.history.size()-1
 		gate = checkpoint + int(trail.done)
-		finished = trail.done
+		finished = trail.done or (trial and checkpoint == TRIAL_END)
 		m = trail.completed_m+trail.s
 	elif gate < layout.gate_count:
 		if m > layout.gravel_start + 2:
@@ -171,6 +195,11 @@ func write_frame(frame: Dictionary, meters: float) -> void:
 				frame.trail.coop = gate_relay.summary()
 		frame.trail.merge(trail.guidance(frame.speed))
 		frame.meters = trail.completed_m+trail.s
+		if trial:
+			# The trial ends at the entry line of summit, not its finish line.
+			frame.trail.total -= trail.route.find(&"summit").length_m() - Trail.Route.FINISH_MARGIN - Trail.Route.ENTRY
+			if finished:
+				frame.trial_failure = trial_failure
 	else:
 		frame.meters = minf(layout.finish, meters)
 	frame.done = finished
