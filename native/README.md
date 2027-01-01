@@ -10,7 +10,7 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 - 运木场的[木闸](levels/forest_bridge/timber_gate.gd)按房主物理帧推进。绿灯通行，黄灯准备停车，红灯按住 S 共同制动，看到绿灯再起步。碰闸回 CP04。
 - 发卡弯建议约 13 km/h，两名玩家轮流压弯。溪谷左转走低抓地力湿滑木桥，建议约 13 km/h；直行挑战断桥。直行时两人提前交替踩踏，目标 27 km/h，接近起跳坡时按住 W，在坡唇前松开。落水回本分支的 CP05。按 R 可以复位，双人需要共同确认。两条路在 CP06 合流。最后 34 m 进入冲刺阶段，两人交替踩踏。练习纪录按新赛道签名隔离，保留旧版纪录。
-- 限时接力使用协议 8，两端需要同时更新。复测可用 `python3 tools/test_lan.py --app "$GODOT" --project native --route forest`，将最后一项改为 `forest-jump` 走捷径。见[最新玩法验收](../docs/qa/forest-gameplay.md)与[原机关验收](../docs/qa/V0.5-02.md)。两端必须使用相同修订，旧地图签名不能混联。
+- 接力测试包 `0.5.0-relay1` 使用协议 8。当前 B 阶段使用独立协议 1009，两端需要同时更新。复测可用 `python3 tools/test_lan.py --app "$GODOT" --project native --route forest`，将最后一项改为 `forest-jump` 走捷径。见[最新玩法验收](../docs/qa/forest-gameplay.md)与[原机关验收](../docs/qa/V0.5-02.md)。两端必须使用相同修订，旧地图签名不能混联。
 
 ## 第四阶段体验
 
@@ -89,6 +89,15 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 按赛道配置、项目、左右腿和辅助档区分成绩。只有成功完成才更新 `user://practice-v1.json`，与联机进度 `user://progress.json` 分开。文件损坏或版本不兼容时会提示并保留原文件，仍可练习。成绩只保存在当前电脑。
 
+## 骑行档案与历史
+
+真正开骑时分配局号。回座和复位保留局号，重赛另开一局。房主按 60 Hz 物理帧记录有效时间、里程、分腿发力和救车、连续交替、共同重试、摔车与分段。30 Hz 运动快照与可靠统计分开发送。5 Hz 轨迹允许缺失，缺口单独标记。个人发力和救车只计本端控制的腿，练习时不计 AI 的动作。
+
+- 正常运行在 `user://player-profile.json` 保存累计和去重进度，按局归档到 `user://ride-history/`。骑行中有变化时每 15 秒排队保存，检查点、暂停、终局与退出也会保存。主档保留最近 3 份有效备份。启动时尝试恢复，无法恢复、更新格式或另有写入者时会提示并停写。崩溃重启只恢复已提交的进度，未完成的对局不算通关。
+- 普通历史最多保留 30 局明细、500 局摘要。分类最佳、收藏及仍可恢复的记录单独保护。旧的 `progress.json`、`practice-v1.json`、`course-results-v1.json` 和 `presentation.cfg` 沿用原格式和用途。
+- 测试时每个进程单独设置绝对路径 `BB_QA_DIR`，新档写在其 `ride-foundation/` 下。使用 [双进程测试](../tools/test_lan.py) 的 `--foundation-only --pair-dir <新目录>` 检查跳包、补踩、回座、超时、重复终局和重赛。该专项使用终点夹具，实际全程另跑 `--finish`、`--route forest` 和 `--route forest-jump`。
+- 人工双机只加 `-- --bb-observe`，无需命令邮箱。每局首行 `BB_RUN` 标记局号，`BB_PAIR` 记录画面及权威帧，确认完赛存档后输出 `BB_FOUNDATION`。用 [交接命令](../BigBike_HANDOFF.md#从仓库根目录复测) 对比一局的两份日志。详见[验收记录](../docs/qa/ride-foundation.md)。
+
 ## 调整赛道与扩展模块
 
 在 Godot 里打开 `main.tscn`，选中根节点 BigBike。检查器的 Layout 指向 [松岭训练场配置](levels/pine_ridge.tres)。复制该资源并把副本拖入 Layout，可以独立调整两圈半径、每圈门数、碎石与湿木板区间、跳台和终点位置。两台电脑需使用同一份场景和配置。
@@ -101,7 +110,9 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 | 过门、跌落、重试、结算 | [CourseRun](ride/course_run.gd) | 每个房间独立保存进度。房主逐帧判定，返回复位原因，用信号报告腾空和落地。 |
 | 双人操作 | [RideControls](ride/ride_controls.gd) | 将玩家座位映射到左右腿，处理踏力、转向、刹车和下压，断开时卸力。 |
 | 路线提示与进度条 | [RouteGuide](levels/route_guide.gd) | 读取关卡参数和快照，计算当前提示和进度。 |
-| 房间与同步 | [Session](session.gd) | 管理建房、选腿、校时、输入队列、车辆生命周期和协议 8 的 RPC。客机显示房主快照。 |
+| 房间与同步 | [Session](session.gd) | 管理建房、选腿、校时、输入队列、车辆生命周期和协议 1009 的 RPC。客机显示房主快照。 |
+| 事件与轨迹 | [RideEvents](ride/ride_events.gd)、[RideHistory](ride/ride_history.gd)、[RideSync](net/ride_sync.gd) | 房主提供有序事件与累计摘要。两端都用 [RideReceiver](net/ride_receiver.gd) 去重并确认进度。 |
+| 个人档案 | [RideRecorder](ride/ride_recorder.gd)、[ProfileStore](ride/profile_store.gd)、[HistoryStore](ride/history_store.gd) | 依据确认累计值的差额更新个人数据，异步保存档案和历史。 |
 | 进度摘要 | [ProgressStore](ride/progress_store.gd) | 从已接受快照中选取六个字段写入 JSON。 |
 
 同类八字训练场可以只换资源。增加分岔或自由曲线路线时，需扩展路线几何、过门规则和导航显示。测试驾驶器也需能沿新路线行驶。避免把关卡坐标放进 RPC、车辆动力计算或界面控件。
@@ -112,7 +123,7 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ## 连接恢复
 
-协议 8 要求两端使用同一构建。入房和回座时会核对赛道几何、检查点、物理参数和规则版本。遇到配置不一致时，先核对两端的构建和所选 Layout，再重开房间。赛道显示名、文件位置、镜头和画质可以不同。低速辅助由房主选择，切换后两人需重新准备。
+协议 1009 要求两端使用同一构建。与协议 8 或 10 混用时，RPC 差异可能导致握手超时，未必能显示版本不匹配。入房和回座时会核对赛道几何、检查点、物理参数和规则版本。遇到配置不一致时，先核对两端的构建和所选 Layout，再重开房间。赛道显示名、文件位置、镜头和画质可以不同。低速辅助由房主选择，切换后两人需重新准备。
 
 骑行面板显示本地踩踏、房主收包状态、有效次数与 RTT。短暂失联先卸力，持续失联会暂停。如已回到菜单，保持同一客户端，在 30 秒内重连同一房间。房主大厅显示保留倒计时。恢复原腿后双方重新准备，倒数期间再次断线会取消这次准备。座位过期后需重新加入并选腿。短断后如果仍按着扳机，先完全松开再踩。退出时在 Godot 用户目录写入 progress.json 进度摘要，不含重连凭据。公网匹配尚未开放。
 
@@ -139,14 +150,17 @@ V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.5.0-relay1 Release windows
+$env:BB_OUT = Join-Path $PWD ("builds/qa-" + [guid]::NewGuid())
+python tools/build.py 0.5.0-b1 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.5.0-relay1 Release both
+mkdir -p "$PWD/builds"
+export BB_OUT="$(mktemp -d "$PWD/builds/qa.XXXXXXXX")"
+tools/build.sh 0.5.0-b1 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。

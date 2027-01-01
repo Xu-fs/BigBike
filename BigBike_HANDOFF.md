@@ -1,6 +1,46 @@
 # BigBike 开发交接
 
-## 当前交付 · 0.5.0-relay1
+## 2027-01-01 15:04 · B10 Windows 本地验收通过
+
+**B01～B09 和 B10 本地验收已完成。** 最终 Windows 包的松岭测试以退出码 0 完成，交换房主后各通过 24 道门，双方每局各归档一次。两局独立运行 `compare_pair.py --foundation` 均返回 `matching_finish=true`。下一步进入 C 的教学设计，macOS 原生与实体跨端复核继续开放。见[设计](docs/superpowers/specs/2026-12-31-ride-foundation-design.md)、[实施计划](docs/superpowers/plans/2026-12-31-ride-foundation.md)及[实测记录](docs/qa/ride-foundation.md#最终-windows-包串行复测)。
+
+### 工作区与可用构建
+
+- B 交付基线为 `c65eae5`，单独提交在本地 `feature/forest-environment`。用户自行推送并创建 PR。B 独立使用协议 1009，验收时的 origin/main 为 `a8f18fe`，当时无开放 PR。已有 `.agents/` 和本地测试证据保留在工作区。
+- 最终包只取 `builds/b-stage/release-b/` 下的 `BigBike-0.5.0-b1-Windows.zip` 和 `0.5.0-b1/Release/macos/BigBike.zip`。同名标签的 `exports/`、`verified/` 是中间版本。最终两端 manifest 和本地源码摘要均为 `e5c78546f05fc64fe2abb65fd7d5f887d7878dfbda4d73248f7b9697ec6de036`。ZIP 完整性已核对，Mac 仅交叉导出。
+- 双方必须用同一构建。最终包与协议 8 旧包互换房主，两个方向均在开骑前提示版本不匹配。此前中间包与协议 10 的对照出现 Session RPC 校验失败、超时或中断。
+
+### 验收证据及遗留
+
+- 源码完成 41 个脚本、24 组帧率对照、松岭双向完赛、成绩、断线回座、邮箱、断桥及缓坡。缓坡前两次分别出现保护暂停和湿木桥额外复位，完全串行时通过，5680 条连续事件、1244 个样本。额外复位原因未证实。保留原判据，长测逐项串行。以上矩阵在最后一次测试驱动和观察器修正前完成。
+- 旧 Windows 包在第四组预热时超时。发现测试状态文件有空读，已改为临时文件写完后替换。预热探针从 487 次读取中 399 次空串降到 407 次中 0 次。另修复重赛再回座时观察计数和晚到重复结算的识别。细节见 `builds/b-stage/10-report.md`。
+- **最终 Windows 包**的全程通过证据在 `builds/qa-b-71271673-f76c-4d21-9eb1-e0a4c428e59f/`。归档专项见 `builds/qa-b-6fec74d3-4220-4545-856d-fd11ca547475/foundation-only.log`，同目录的全程日志是此前人工中断。恢复后的首轮在第四组相位断言失败，观测有约 300 毫秒停顿，原因未确定。随后按原判据串行复测，四组相位均为 6.96/6.96。两轮记录均保留。
+- 仍缺 Mac 原生运行、实体双机四种组合、真实外网及低配设备证据。V0.5-03 仍开放，C 尚未启动。
+
+### 从仓库根目录复测最终 Windows 包
+
+另建隔离目录保存全程日志与相位轨迹。
+
+```powershell
+. ./builds/b-stage/qa.ps1
+New-RideQaDirectory
+$exe = (Resolve-Path 'builds/b-stage/release-b/0.5.0-b1/Release/windows/BigBike.exe').Path
+python -u tools/test_lan.py --app $exe --finish --phase-trace "$env:BB_QA_DIR/phase.jsonl" --pair-dir "$env:BB_QA_DIR/finish" *> "$env:BB_QA_DIR/finish.log"
+$LASTEXITCODE
+Get-Content "$env:BB_QA_DIR/finish.log" -Tail 12
+```
+
+确认退出码 0、两位房主各一次归档和两端逐局日志一致。若 native 有新修改，需用新的 BB_OUT 重新构建并核对摘要。
+
+## 本地验收 · 0.5.0-b1
+
+基线 `c65eae5`，当前分支 `feature/forest-environment`。源码构建号为 `dev`，导出使用本地 QA 标签 `0.5.0-b1`。双方须同构建、同配置、独立协议 1009。保留接力规则版本 2。旧包不能与本版混联，RPC 表不一致时可能先超时，不能承诺一定出现版本提示。
+
+- [RideEvents](native/ride/ride_events.gd) 按局编号、连续记账，[RideSync](native/net/ride_sync.gd) 分开发送可靠统计与 5 Hz 轨迹。[RideRecorder](native/ride/ride_recorder.gd) 只累计经确认的进度。重生和回座沿用同一局，重赛换号。
+- Windows 同机双进程已验证客机补踩一次，双方各只记录一次完赛，个人救车增量分别为房主 0、客机 1。重赛再回座时客机房间计数清零，已修复观察器扣除旧基数导致的日志误报。这两局使用终点夹具。松岭全程、林间桥、导出及失败重测另见[实测记录](docs/qa/ride-foundation.md)。
+- 继续补 macOS 原生运行和 [Windows 与 Mac 实体双机](docs/qa/V0.4.1-05.md)。尚未验证真实外网。V0.5-03 仍开放，教学与完整合作结算待基础阶段验收后推进。
+
+## 历史交付 · 0.5.0-relay1
 
 玩法提交 [64651d0](https://github.com/p1ggy929/BigBike/commit/64651d0)，最新源码 [30e8f58](https://github.com/p1ggy929/BigBike/commit/30e8f58) 已同步到 main。交接时无开放 PR。两台电脑都要用协议 8。左脚起步，1.5 秒未接力就侧倾，红条出现后还有 0.7 秒补踩，错过则共同摔车并回检查点。具体判定、例外和修改入口见[限时接力](#限时接力)。
 
@@ -101,32 +141,53 @@ export BB_QA_DIR="$TMPDIR"
 python3 tools/test_physics.py
 # 可选，打开原生窗口，截图保存到 BB_QA_DIR
 "$GODOT" --path native --fixed-fps 60 --resolution 1280x720 --log-file "$TMPDIR/relay.log" --script res://tests/relay.gd
-python3 tools/test_lan.py --app "$GODOT" --project native --finish
-python3 tools/test_lan.py --app "$GODOT" --project native --route forest
-python3 tools/test_lan.py --app "$GODOT" --project native --route forest-jump
+python3 tools/test_lan.py --app "$GODOT" --project native --foundation-only --pair-dir "$TMPDIR/foundation"
+python3 tools/test_lan.py --app "$GODOT" --project native --finish --pair-dir "$TMPDIR/finish"
+python3 tools/test_lan.py --app "$GODOT" --project native --route forest --pair-dir "$TMPDIR/forest"
+python3 tools/test_lan.py --app "$GODOT" --project native --route forest-jump --pair-dir "$TMPDIR/forest-jump"
 ```
 
-macOS 如需复测基线导出包，在同一终端继续执行。
+macOS 在同一终端继续构建和测试导出包。
 
 ```sh
 export BB_OUT="$TMPDIR/out"
-tools/build.sh 0.5.0-relay1 Release both
-python3 tools/test_lan.py --app "$BB_OUT/0.5.0-relay1/Release/macos/BigBike.app/Contents/MacOS/BigBike" --finish
+tools/build.sh 0.5.0-b1 Release both
+APP="$BB_OUT/0.5.0-b1/Release/macos/BigBike.app/Contents/MacOS/BigBike"
+python3 tools/test_lan.py --app "$APP" --finish --pair-dir "$TMPDIR/app-finish"
+python3 tools/test_lan.py --app "$APP" --foundation-only --pair-dir "$TMPDIR/app-foundation"
 ```
 
-Windows 对应的 PowerShell 命令如下。仅做源码验证可停在两项 Python 回归之后。
+Windows 对应的 PowerShell 命令如下。仅做源码验证可在调用构建脚本前停止。
 
 ```powershell
 $work = New-Item -ItemType Directory -Force -Path (Join-Path $PWD ("builds/qa-" + [guid]::NewGuid()))
-$env:TMPDIR = $work.FullName
+$env:BB_QA_DIR = $env:TMPDIR = $env:TEMP = $env:TMP = $work.FullName
 $env:BB_OUT = Join-Path $work.FullName "out"
 python tools/test_physics.py
-python tools/test_lan.py --app "$env:GODOT" --project native --finish
-python tools/test_lan.py --app "$env:GODOT" --project native --route forest
-python tools/test_lan.py --app "$env:GODOT" --project native --route forest-jump
-./tools/build.ps1 0.5.0-relay1 Release windows
-python tools/test_lan.py --app "$env:BB_OUT/0.5.0-relay1/Release/windows/BigBike.exe" --finish
+python tools/test_lan.py --app "$env:GODOT" --project native --foundation-only --pair-dir "$env:BB_QA_DIR/foundation"
+python tools/test_lan.py --app "$env:GODOT" --project native --finish --pair-dir "$env:BB_QA_DIR/finish"
+python tools/test_lan.py --app "$env:GODOT" --project native --route forest --pair-dir "$env:BB_QA_DIR/forest"
+python tools/test_lan.py --app "$env:GODOT" --project native --route forest-jump --pair-dir "$env:BB_QA_DIR/forest-jump"
+python tools/build.py 0.5.0-b1 Release windows
+$exe = Join-Path $env:BB_OUT '0.5.0-b1/Release/windows/BigBike.exe'
+python tools/test_lan.py --app $exe --finish --pair-dir "$env:BB_QA_DIR/app-finish"
+python tools/test_lan.py --app $exe --foundation-only --pair-dir "$env:BB_QA_DIR/app-foundation"
 ```
+
+核对两平台 `manifest.json` 的 `build`、`protocol`、`engine` 和 `source_sha256`。保留旧版的独立输出目录。源码还需分别运行 `--experience-only`、`--recovery-only`、`--mailbox-only`，每项单独指定新目录。不要并行跑多条赛道，以免影响帧间隔与失联判断。
+
+### 核对单局日志
+
+自动化每局保存到 `--pair-dir` 下对应局号的子目录。只把 `PASS observed pair` 提示的已完赛目录用于终局比较。松岭 `--finish` 中换房主、换腿、未完成的回座演练均分开保存。重赛用新局号，暂停和回座留在同一局。首次开局输出 `BB_RUN`，`BB_PAIR` 保留原字段，`BB_FOUNDATION` 在终局写盘成功后输出。测试驱动的 `MEASURE` 中 `ride_max_bytes` 为房主统计及轨迹 RPC 参数序列化峰值，`frame_p95_us` 为骑行中进程帧间隔，`save_p95_us` 和 `save_max_us` 为后台单次成功保存的耗时。无头帧间隔与有画面的帧时间分开看。
+
+实体双机按[四组角色](docs/qa/V0.4.1-05.md)分别新建隔离目录，设好各自 `BB_QA_DIR`。在房主端用 `--log-file <绝对路径>/host.log -- --bb-observe` 启动，客机同样指定 `guest.log`。每组补踩、超时、联合复位、回座再完赛，先留存首次完赛的一对日志。重赛和两条林间桥路线另测。每份交给比较器的日志只保留同一局的三类记录，勿分享原始引擎日志、地址或票据。将两份记录放在当前目录，按房主腿位运行一条命令。
+
+```sh
+python tools/compare_pair.py host.log guest.log --host-leg left --foundation
+python tools/compare_pair.py host.log guest.log --host-leg right --foundation
+```
+
+macOS 用 `python3`。要求退出码 0、`matching_finish` 为真、双方团队摘要相同并且个人增量对应本端腿位。另记系统、设备、RTT、卡顿与首次失败。旧日志不带 `--foundation`，只比较原有帧和结算。
 
 ## 历史证据与缺口 · 0.4.0-10
 
@@ -144,4 +205,4 @@ python tools/test_lan.py --app "$env:BB_OUT/0.5.0-relay1/Release/windows/BigBike
 - **联网**　房主权威，物理 60 Hz，快照 30 Hz，播放缓冲 50 ms。[握手](native/session.gd)校验协议、构建、赛道和物理参数。短断卸力，持续失联暂停，同一客户端 30 秒内可尝试回座，双方重新准备。
 - **玩法**　[控制映射](native/ride/ride_controls.gd)把输入交给[车辆](native/physics/bike.gd)和[曲柄](native/physics/crank.gd)。[松岭配置](native/levels/pine_ridge.tres)默认每圈 12 门，CP03 和终点的纵向坐标为 57、100 米，绕圈路程另算。[关卡状态](native/ride/course_run.gd)负责复位、过门与结算。
 - **引导与练习**　[转向提示](native/turn_guide.gd)和[地图](native/course_map.gd)只读。改路线时联查 [AI](native/ride/practice_partner.gd)、[行车线](native/ride/riding_line.gd)、专项和测试驾驶器。`--finish` 走训练场，两条林间桥路线分别用 `--route` 复测。
-- **存档**　`user://progress.json` 仅保存联机摘要，尚不能跨房间续关。`user://practice-v1.json` 独立记录个人成绩。练习纪录没有并发写入锁，测试用隔离目录，避免多个实例同时写同一存档。更多入口见[模块说明](native/README.md#调整赛道与扩展模块)。
+- **存档**　`user://progress.json` 仅保存联机摘要，尚不能跨房间续关。`user://practice-v1.json` 独立记录个人成绩。练习纪录没有并发写入锁。新增[骑行档案与历史](native/README.md#骑行档案与历史)单独加锁并备份，测试按进程隔离。更多入口见[模块说明](native/README.md#调整赛道与扩展模块)。

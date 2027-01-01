@@ -1,5 +1,7 @@
 extends RefCounted
 ## Input is indexed by player, but the bike always uses anatomical left/right.
+signal fact(kind: String, leg: int, data: Dictionary)
+
 const Bike = preload("res://physics/bike.gd")
 var pressed: Array[bool] = [false, false]
 var strokes := 0
@@ -28,26 +30,47 @@ func apply(bike: Bike, player: int, seat: int, action: String, value: int, seq: 
 		if value > 0:
 			strokes += 1
 			last_side = seat
+		else:
+			fact.emit("release", side, {"source":"input"})
+		if pressed[1-player]:
+			fact.emit("overlap", -1, {"down":pressed[player], "source":"input"})
 	elif value in [0, 1]:
-		match action:
-			"lean": bike.handling.lean_keys[side] = bool(value)
-			"crouch": bike.crouch[side] = bool(value)
-			"brake": bike.brakes[side] = bool(value)
+		_key(bike, side, action, bool(value), "input")
+
+func _key(bike: Bike, side: int, action: String, down: bool, source: String) -> void:
+	var keys: Array
+	match action:
+		"lean": keys = bike.handling.lean_keys
+		"crouch": keys = bike.crouch
+		"brake": keys = bike.brakes
+		_: return
+	if keys[side] != down:
+		keys[side] = down
+		fact.emit(action, side, {"down":down, "source":source})
 
 func release(bike: Bike, player: int, seat: int, seq: int) -> void:
 	var side := seat - 1
-	bike.crank.input(side, seq, 0)
-	bike.handling.lean_keys[side] = false
-	bike.crouch[side] = false
-	bike.brakes[side] = false
+	bike.crank.input(side, seq, 0, true)
+	var was_down := pressed[player]
 	pressed[player] = false
+	if was_down:
+		fact.emit("release", side, {"source":"auto"})
+		if pressed[1-player]:
+			fact.emit("overlap", -1, {"down":false, "source":"auto"})
+	for action in ["lean","crouch","brake"]:
+		_key(bike, side, action, false, "auto")
 
-func suspend(bike: Bike) -> void:
+func suspend(bike: Bike, source := "pause") -> void:
+	var overlap := pressed.count(true) == 2
 	pressed.fill(false)
 	strokes = 0
-	bike.brakes.fill(false)
-	bike.crouch.fill(false)
-	bike.handling.lean_keys.fill(false)
+	for side in 2:
+		if bike.crank.held[side] > 0:
+			fact.emit("release", side, {"source":source})
+		for action in ["lean","crouch","brake"]:
+			_key(bike, side, action, false, source)
+	if overlap:
+		fact.emit("overlap", -1, {"down":false, "source":source})
 	bike.crank.held.fill(0.0)
 	bike.crank.serial.fill(-1)
 	bike.crank.released = true
