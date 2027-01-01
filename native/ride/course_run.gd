@@ -30,6 +30,7 @@ var prior_best := 0
 var layout: Layout
 const TRIAL_START := 4
 const TRIAL_END := 6
+var resumed_cp := 0
 var trial := false
 var trial_failure := ""
 var checkpoint := 0
@@ -46,6 +47,17 @@ func _init(course: Layout, route: Trail.Route = null) -> void:
 	layout = course
 	if route:
 		trail = Trail.new(route)
+
+func continue_at(path: Array) -> void:
+	# Already checked by CoopProgress against the exact route revision.
+	for part in path.slice(1):
+		trail.completed_m += trail.current.length_m()
+		trail.current = trail.route.find(part)
+		trail.history.append(trail.current.segment_id)
+	resumed_cp = path.size()-1
+	checkpoint = resumed_cp
+	gate = checkpoint
+	trail.restore()
 
 func start_trial() -> void:
 	# Rebuild the unique prefix so recovery, fork selection and distances

@@ -46,6 +46,32 @@ func _enter_tree() -> void:
 	$Trail.layout = layout
 	$Session.layout = layout
 
+# Stage a complete, separate world. The current settlement remains usable
+# on cancellation. Session, local input, rider, HUD and camera stay in place.
+var test_load_ms := 0
+
+func course_test_delay() -> int:
+	return test_load_ms
+
+func stage_course(view: SubViewport, route: Room.TrailRoute, course: Layout) -> bool:
+	var trail := preload("res://trail.gd").new()
+	trail.name = "Trail"
+	trail.route = route
+	trail.layout = course
+	view.add_child(trail)
+	return trail.marks.size() == 2 and (route.route_id != Forest.ID or is_instance_valid(trail.land))
+
+func install_course(trail: Node3D) -> void:
+	if presentation:
+		presentation.free()
+		presentation = null
+	$Trail.free()
+	trail.reparent(self, false)
+	layout = room.layout
+	forest_bridge = room.route.route_id == Forest.ID
+	mist_ridge = room.route.route_id == Catalog.Ridge.ID
+	_setup_presentation()
+
 func _ready() -> void:
 	var hud := preload("res://hud.gd").new()
 	hud.name = "HUD"
@@ -53,13 +79,7 @@ func _ready() -> void:
 	local_input.load_keys()
 	hud.setup(room)
 	local_input.remapped.connect(hud.refresh)
-	# Client presentation consumes existing snapshots. Skip audio/particles on headless servers/tests.
-	if DisplayServer.get_name() != "headless":
-		presentation = preload("res://presentation/ride_presentation.gd").new()
-		presentation.name = "RidePresentation"
-		add_child(presentation)
-		presentation.shake_changed.connect(func(enabled: bool): chase.shake = enabled)
-		presentation.setup($Trail,forest_bridge)
+	_setup_presentation()
 	room.changed.connect(_on_state)
 	Input.joy_connection_changed.connect(_on_pad_changed)
 	_update_camera()
@@ -78,6 +98,14 @@ func _ready() -> void:
 		var path := OS.get_environment("BB_CAPTURE")
 		print("capture ", get_viewport().get_texture().get_image().save_png(path))
 		get_tree().quit()
+
+func _setup_presentation() -> void:
+	if DisplayServer.get_name() != "headless":
+		presentation = preload("res://presentation/ride_presentation.gd").new()
+		presentation.name = "RidePresentation"
+		add_child(presentation)
+		presentation.shake_changed.connect(func(enabled: bool): chase.shake = enabled)
+		presentation.setup($Trail,forest_bridge)
 
 func _on_pad_changed(id: int, connected: bool) -> void:
 	if not connected:
@@ -173,7 +201,12 @@ func _on_state() -> void:
 
 func _place_preview() -> void:
 	$Rider.transform = Transform3D.IDENTITY
-	if room.run.trial and room.state == Room.State.COUNTDOWN:
+	if room.run.resumed_cp and room.state == Room.State.COUNTDOWN:
+		var branch: Array = room.proposal.get("path",room.run.trail.history)
+		var point := room.route.find(branch.back()).sample(Room.TrailRoute.ENTRY)
+		$Rider.position = point.center
+		$Rider.basis = Basis.looking_at(point.forward,point.up)
+	elif room.run.trial and room.state == Room.State.COUNTDOWN:
 		$Rider.position = room.route.find(&"gate").sample(Room.TrailRoute.ENTRY).center
 
 func _process(delta: float) -> void:

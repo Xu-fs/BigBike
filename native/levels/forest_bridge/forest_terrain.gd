@@ -5,6 +5,10 @@ const MIN_Z := -950
 const MAX_Z := 32
 const RIVER_Z := -639.0
 const WATER_Y := -4.4
+# Retain only immutable terrain buffers for the most recent route geometry.
+# Each scene owns its nodes, shader parameters and spatial queries.
+static var _key := ""
+static var _meshes: Array[ArrayMesh] = []
 var rows := {}
 var clearance_rows := {}
 var clearance_cache := {}
@@ -39,6 +43,13 @@ func build(route: Route) -> void:
 					rows[z] = []
 				rows[z].append(p)
 	ground_material.shader = preload("res://levels/forest_bridge/forest_ground.gdshader")
+	var key := route.signature()
+	if key == _key and not _meshes.is_empty():
+		for surface in _meshes:
+			_attach(surface)
+		return
+	_meshes.clear()
+	_key = key
 	var xs: Array[float] = []
 	for x in range(-220,-76,8):
 		xs.append(float(x))
@@ -121,17 +132,22 @@ func _chunk(xs: Array[float],start: int,stop: int) -> void:
 			colors.append(_color(p))
 		if not prev.is_empty():
 			for i in range(1,row.size()):
+				var ps := [prev[i-1],prev[i],row[i],row[i-1]]
+				var cs := [prev_colors[i-1],prev_colors[i],colors[i],colors[i-1]]
 				for v in [0,1,2,0,2,3]:
-					var ps := [prev[i-1],prev[i],row[i],row[i-1]]
-					var cs := [prev_colors[i-1],prev_colors[i],colors[i],colors[i-1]]
 					mesh.set_color(cs[v])
 					mesh.add_vertex(ps[v])
 		prev = row
 		prev_colors = colors
 	mesh.index()
 	mesh.generate_normals()
+	var surface := mesh.commit()
+	_meshes.append(surface)
+	_attach(surface)
+
+func _attach(surface: ArrayMesh) -> void:
 	var part := MeshInstance3D.new()
-	part.mesh = mesh.commit()
+	part.mesh = surface
 	part.material_override = ground_material
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(part)

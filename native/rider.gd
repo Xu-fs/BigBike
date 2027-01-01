@@ -35,7 +35,12 @@ func follow_sample(frame: Dictionary, weight: float, dt: float) -> void:
 	if _attempt != frame.attempt or weight >= 1.0:
 		pose(frame.angle,frame,dt)
 	elif dt > 0.0:
-		_solve(lerp_angle(phase,frame.angle,weight),lerpf(steering,frame.steer,weight),frame,dt)
+		# Playback already buffers the guest pose. Once the crank is at rest,
+		# settle the feet together without a second long interpolation tail.
+		var pedal_weight := weight
+		if frame.get("active") == -1 and frame.get("rpm") == 0.0:
+			pedal_weight = maxf(weight, 1.0-exp(-85.0*dt))
+		_solve(lerp_angle(phase,frame.angle,pedal_weight),lerpf(steering,frame.steer,weight),frame,dt)
 
 func pose(angle: float, frame: Dictionary = {}, dt := 0.0) -> void:
 	_solve(angle,frame.get("steer",0.0),frame,dt)

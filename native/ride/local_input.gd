@@ -16,7 +16,7 @@ func load_keys() -> void:
 		return
 	var candidate := {}
 	for action in DEFAULTS:
-		var code = cfg.get_value("keys",action)
+		var code = cfg.get_value("keys",action,-1)
 		if not code is int or not allowed(code) or code in candidate.values():
 			return
 		candidate[action] = code

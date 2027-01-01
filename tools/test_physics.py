@@ -56,6 +56,7 @@ def run(folder, name, fps=60):
         'forest_gameplay': 'forest gameplay checks finished',
         'ride_experience': 'ride experience checks finished',
         'level_catalog': 'level catalog checks finished',
+        'coop_progress': 'coop progress checks finished',
         'rider_asset': 'GLB meshes=34 materials=8 embedded=true',
         'rider_rig': 'RIDER samples=6819 ',
         'ride_presentation': 'ride presentation checks finished',
@@ -129,7 +130,7 @@ if __name__ == '__main__':
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
                      'course_modules', 'ride_config', 'rejoin', 'relay', 'b_identity', 'b_inputs', 'b_receiver', 'b_sync', 'b_profile', 'b_storage', 'b_retention', 'b_lifecycle', 'practice', 'practice_records',
                      'desktop_input', 'desktop_options', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles', 'fork_balance', 'forest_environment', 'forest_gameplay', 'ride_experience',
-                     'level_catalog', 'rider_asset', 'rider_rig', 'ride_presentation'):
+                     'level_catalog', 'coop_progress', 'rider_asset', 'rider_rig', 'ride_presentation'):
             run(Path(work), test)
         compare_history(Path(work))
         compare(Path(work))

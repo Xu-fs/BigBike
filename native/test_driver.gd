@@ -28,6 +28,9 @@ var row_gap := false
 var track_gap := false
 var skip := []
 var old_close := {}
+var old_motion := {}
+var latest_motion := {}
+var old_finish := {}
 var initial_totals := {}
 var opening_revision := 0
 var packet_bytes := 0
@@ -210,6 +213,29 @@ func _process(_delta: float) -> void:
 			"section":
 				key_event(KEY_T,true)
 				key_event(KEY_T,false)
+			"load_ms": get_parent().test_load_ms = int(cmd[1])
+			"next":
+				key_event(KEY_N,true)
+				key_event(KEY_N,false)
+			"old_course":
+				assert(room.server and not old_motion.is_empty())
+				if room.server and not old_motion.is_empty():
+					room._motion.rpc_id(room.guest,old_motion)
+					room._critical.rpc_id(room.guest,room.event_id+200,"finish",old_finish)
+					room._sync.rpc_id(room.guest,room.State.LOBBY,[0,0],[false,false],[false,false],0,0,0,room.attempt,0,false,[0,0],false,true,0)
+			"remember_course":
+				old_motion = latest_motion
+				old_finish = room.sample.duplicate(true)
+			"finish_course":
+				if room.server and room.run.trail and room.state == room.State.RUNNING:
+					var t = room.run.trail
+					while not t.current.successors.is_empty():
+						t.completed_m += t.current.length_m()
+						t.current = room.route.find(t.current.successors[0])
+						t.history.append(t.current.segment_id)
+					t.restore()
+					t.done = true
+					room.run.ride_ticks = 599
 			"test_finish":
 				# Explicit QA mailbox only: inject a terminal authority state to
 				# exercise the finish/rematch wire flow without a four-minute lap.
@@ -254,6 +280,7 @@ func _process(_delta: float) -> void:
 				started = Time.get_ticks_msec()
 				room.join(cmd[1])
 			"seat": room.act("seat", int(cmd[1]))
+			"continue": room.act("continue", int(cmd[1]))
 			"ready": room.act("ready", 1)
 			"retry": room.retry()
 			"repeat":
@@ -288,6 +315,8 @@ func _process(_delta: float) -> void:
 			"quit":
 				room.leave()
 				get_tree().quit()
+	if room.server and room.route and not room.sample.is_empty() and not room.sample.done and (latest_motion.is_empty() or room.sample.tick % 3 == 0):
+		latest_motion = room.RideSync.encode_motion(room._motion_payload())
 	if room.state != room.State.RUNNING:
 		driving = false
 		replay_start = -1
@@ -320,7 +349,11 @@ func _process(_delta: float) -> void:
 		invite.store_string(room.room_code)
 		invite.close()
 	var data := {
-		"protocol":room.protocol,
+		"protocol":room.protocol,"proposal":room.proposal,"continue_votes":room.continue_votes,
+		"resumed":room.run.resumed_cp, "progress_revision":room.coop.revision, "progress_notice":room.coop.notice,
+		"course":room.Catalog.identify(room.route),"loading":room.transfer.busy(),"built":room.transfer.loaded,
+		"load_us":room.transfer.build_us,"epoch":room.transfer.epoch,"load_notice":room.transfer.notice,
+		"trails":get_parent().get_children().filter(func(n): return n.name == &"Trail").size(),
 		"calls":calls, "signals":get_parent().get_node("HUD").signals_visible,
 		"hints":get_parent().get_node("HUD").hints,
 		"run_id":profile.cursor.get("run_id",""), "ride_status":profile.cursor.get("status",""),

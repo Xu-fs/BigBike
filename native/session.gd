@@ -1,6 +1,14 @@
 extends Node
 
 signal changed
+const Catalog = preload("res://levels/catalog.gd")
+const Transfer = preload("res://net/level_transfer.gd")
+var transfer := Transfer.new()
+const Coop = preload("res://ride/coop_progress.gd")
+var coop := Coop.new()
+var proposal := {}
+var continue_votes := [false,false]
+var _offered := [false,false]
 const CONNECT_MS := 5000
 const RESERVE_MS := 30000
 const EXPIRED := "原座位已失效，请重新加入并选腿"
@@ -124,12 +132,17 @@ func _mark(event: String) -> void:
 	print("BB ", event, " t_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - started)
 
 func config_id() -> String:
-	var base := Config.signature(layout, tuning)
-	return base if not route else (base + route.signature()).sha256_text()
+	return config_for(layout,route)
+
+func config_for(course: Park.Layout, path: TrailRoute) -> String:
+	var base := Config.signature(course, tuning)
+	return base if not path else (base + path.signature()).sha256_text()
 
 func _begin(as_host: bool, address := "") -> void:
 	started = Time.get_ticks_msec()
 	room_config = config_id()
+	if dedicated or "--bb-test" in OS.get_cmdline_user_args():
+		print("BB_CONFIG ", room_config, " route=", Catalog.identify(route))
 	host_retry = as_host
 	retry_address = address
 	_mark("host" if as_host else "join")
@@ -160,7 +173,7 @@ func paired() -> bool:
 	return practice or (guest != 0 and (not dedicated or connections[0] != 0))
 
 func private_room(code := "") -> void:
-	if state != State.HOME or not route or route.route_id != CourseRun.Forest.ID:
+	if state != State.HOME or Catalog.identify(route).is_empty() or (code.is_empty() and route.route_id != CourseRun.Forest.ID):
 		return
 	if not code.is_empty() and not Directory.valid_code(code):
 		notice = Directory.ERRORS.INVALID
@@ -228,6 +241,8 @@ func _notification(what: int) -> void:
 			act("crouch", 0)
 
 func _init() -> void:
+	transfer.name = "LevelTransfer"
+	add_child(transfer)
 	ride_sync.name = "RideSync"
 	add_child(ride_sync)
 
@@ -240,7 +255,10 @@ func _attach_recorder() -> void:
 	recorder.warning.connect(_save_warning)
 	var path := RideRecorder.storage_path()
 	var err := recorder.attach(ride_sync.receiver,path)
-	if err != OK:
+	if err == OK:
+		coop.open()
+	else:
+		coop.open("")
 		_save_warning("测试目录无效，骑行档案已禁写" if path.is_empty() else "骑行档案只读，无法保存进度")
 
 func _setup_room() -> void:
@@ -271,7 +289,7 @@ func _exit_tree() -> void:
 	if recorder.shutdown() != OK:
 		push_warning("退出时未能保存全部骑行进度")
 
-enum Replay { NONE, FULL, TRIAL }
+enum Replay { NONE, FULL, TRIAL, SWITCH }
 var choices: Array[int] = [Replay.NONE, Replay.NONE]
 
 func _new_run() -> void:
@@ -298,6 +316,10 @@ func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
 	_mark("%s attempt=%d tick=%d m=%.2f%s" % [kind, attempt, tick, meters, suffix])
 
 func _reset_room() -> void:
+	transfer.reset()
+	proposal = {}
+	continue_votes.fill(false)
+	_offered.fill(false)
 	ride_sync.first_peer = 0
 	ride_sync.guest = 0
 	_returning_guest = false
@@ -405,7 +427,61 @@ func repeat_practice() -> void:
 func can_retry_section() -> bool:
 	return route != null and route.route_id == CourseRun.Forest.ID and drill.mode == Drill.FULL
 
+func _progress_event(kind: String, frame: Dictionary) -> void:
+	if practice or dedicated or run.trial or kind not in ["checkpoint","finish"]:
+		return
+	var id := Catalog.identify(route)
+	if id.is_empty() or frame.get("trail",{}).get("route") != route.route_id:
+		return
+	var done := Catalog.completed(id, frame, false)
+	if (kind == "finish") != done:
+		return
+	var row := Coop.point(id,frame.trail.path,done)
+	if not row.is_empty() and frame.cp == row.cp:
+		coop.record(row)
+
+func _local_offer() -> Dictionary:
+	if Catalog.identify(route).is_empty():
+		return {}
+	return coop.proposal()
+
+func _consider_offer(candidate: Dictionary) -> void:
+	if candidate.is_empty():
+		return
+	# Break equal-distance branch ties independently of host or arrival order.
+	var equal := Coop.rank(candidate) == Coop.rank(proposal)
+	if Coop.rank(candidate) > Coop.rank(proposal) or (equal and str(candidate.path) < str(proposal.path)):
+		proposal = candidate
+		continue_votes.fill(false)
+		ready_flags.fill(false)
+
+@rpc("any_peer","call_remote","reliable")
+func _offer(candidate: Dictionary) -> void:
+	var index := _sender()
+	if not server or index < 0 or _offered[index] or state != State.LOBBY or paused or transfer.busy() \
+			or Catalog.identify(route).is_empty():
+		return
+	_offered[index] = true
+	if Coop.valid(candidate) and not candidate.done:
+		_consider_offer(candidate)
+		_publish()
+
+func resume_destination() -> StringName:
+	if state == State.LOBBY and not paused and not practice and not proposal.is_empty() and continue_votes == [true,true]:
+		return StringName(proposal.id)
+	return &""
+
+func other_course() -> StringName:
+	if practice or state != State.RUNNING:
+		return &""
+	var id := Catalog.identify(route)
+	if not Catalog.completed(id, sample, run.trial):
+		return &""
+	return Catalog.START if id == Catalog.SECOND else Catalog.next_level(id, sample, false)
+
 func quick_replay(mode := Replay.FULL) -> void:
+	if transfer.busy() or (mode == Replay.SWITCH and other_course().is_empty()):
+		return
 	if mode == Replay.TRIAL and not can_retry_section():
 		return
 	if state != State.RUNNING or not sample.get("done", false):
@@ -421,32 +497,47 @@ func quick_replay(mode := Replay.FULL) -> void:
 func _rematch(index: int, value: int) -> void:
 	if not server or practice or not paired() or state != State.RUNNING or not run.finished or value not in Replay.values():
 		return
-	if value == Replay.TRIAL and not can_retry_section():
+	if transfer.busy() or (value == Replay.TRIAL and not can_retry_section()):
 		return
+	if value == Replay.SWITCH and other_course().is_empty():
+		return
+	transfer.notice = ""
 	choices[index] = value
 	ready_flags[index] = value != Replay.NONE
 	if value != Replay.NONE and choices[1-index] == value:
 		if config_id() != room_config:
 			leave(Config.MISMATCH)
 			return
-		# Keep the ENet room, seats, assist and monotonically increasing attempt/event ids.
-		if is_instance_valid(bike):
-			bike.queue_free()
-			bike = null
-		_new_run()
-		if value == Replay.TRIAL:
-			run.start_trial()
-		controls = RideControls.new()
-		streams = [Inputs.new(), Inputs.new()]
-		received.fill(-1)
-		local_seq = 0
-		local_down = false
-		sample = {}
-		playback.clear(attempt)
-		state = State.COUNTDOWN
-		countdown = 3
-		tick_at = Time.get_ticks_msec() + 1000
+		if value == Replay.SWITCH:
+			_publish()
+			transfer.begin(other_course())
+			return
+		start_round(value == Replay.TRIAL)
 	_publish()
+
+func start_round(trial: bool) -> void:
+	var resume := resume_destination()
+	# Retain seats, assist and monotonically increasing attempt/event ids.
+	if is_instance_valid(bike):
+		bike.queue_free()
+		bike = null
+	_new_run()
+	if trial:
+		run.start_trial()
+	elif not resume.is_empty():
+		run.continue_at(proposal.path)
+	continue_votes.fill(false)
+	proposal = {}
+	controls = RideControls.new()
+	streams = [Inputs.new(), Inputs.new()]
+	received.fill(-1)
+	local_seq = 0
+	local_down = false
+	sample = {}
+	playback.clear(attempt)
+	state = State.COUNTDOWN
+	countdown = 3
+	tick_at = Time.get_ticks_msec() + 1000
 
 func cycle_drill(direction: int) -> void:
 	if not route and practice and state == State.LOBBY and not paused:
@@ -546,6 +637,7 @@ func _departed(id: int) -> void:
 	var index := connections.find(id)
 	connections[index] = 0
 	_bind_peers()
+	transfer.abort("队友已离开")
 	if bike and (paused or not bike.freeze):
 		if not reserve_until:
 			reserve_until = Time.get_ticks_msec() + RESERVE_MS
@@ -571,6 +663,8 @@ func _reopen() -> void:
 	var previous := seats.duplicate()
 	var token := attempt
 	var serial := event_id
+	var epoch := transfer.epoch
+	var request := transfer.serial
 	_reset_room()
 	state = State.LOBBY
 	connections.assign(keep)
@@ -578,6 +672,8 @@ func _reopen() -> void:
 	if _targets().size():
 		attempt = token
 		event_id = serial
+		transfer.epoch = epoch
+		transfer.serial = request
 		for i in 2:
 			if connections[i]:
 				seats[i] = previous[i]
@@ -632,6 +728,7 @@ func _hello(version: int, build: String, key: String) -> void:
 	if version != protocol or build.get_slice("|", 0) != Info.BUILD:
 		_reject.rpc_id(id, "版本不匹配，请使用相同构建")
 	elif build != Info.BUILD + "|" + room_config or config_id() != room_config:
+		print("BB_CONFIG mismatch current=",config_id(), " expected=",room_config)
 		_reject.rpc_id(id, Config.MISMATCH)
 	elif not paused and admissions.is_empty() and not key.is_empty():
 		_reject.rpc_id(id, EXPIRED)
@@ -649,6 +746,8 @@ func _hello(version: int, build: String, key: String) -> void:
 		last_signal[index] = Time.get_ticks_msec()
 		if paired():
 			reserve_until = 0
+		if not paused and not dedicated:
+			_consider_offer(_local_offer())
 		_issue_ticket(index)
 		_bind_peers()
 		_mark("handshake")
@@ -671,6 +770,10 @@ func _ticket(key: String, index := 1, restored_id := "") -> void:
 		recorder.close_incomplete()
 	resume_key = key
 	resume_address = retry_address
+	if not _returning_guest and multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var point := _local_offer()
+		if not point.is_empty():
+			_offer.rpc_id(1,point)
 
 @rpc("authority","call_remote","reliable")
 func _restore(frame: Dictionary) -> void:
@@ -680,6 +783,8 @@ func _restore(frame: Dictionary) -> void:
 		ride_sync.resume()
 		playback.clear(attempt)
 		_accept(frame)
+		if frame.get("cp",0) > 0:
+			_progress_event("checkpoint",frame)
 
 @rpc("authority", "call_remote", "reliable")
 func _reject(reason: String) -> void:
@@ -758,7 +863,7 @@ func act(action: String, value := 0) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _request(action: String, value: int, seq: int, token: int, level: int) -> void:
 	var index := _sender()
-	if index < 0 or action.length() > 8 or action not in ["seat","assist","ready","rematch"] \
+	if index < 0 or action.length() > 8 or action not in ["seat","assist","ready","rematch","continue"] \
 			or not _allow(connections[index],"control",Time.get_ticks_msec()):
 		return
 	if state == State.RUNNING and action == "rematch":
@@ -835,9 +940,13 @@ func _apply(index: int, action: String, value: int, seq: int, token: int, schedu
 		_apply_lobby(index, action, value)
 
 func _apply_lobby(index: int, action: String, value: int) -> void:
-	if paused and action!="ready":
+	if transfer.busy() or (paused and action!="ready"):
 		return
-	if action == "assist" and index==0 and value in [0,1,2]:
+	if action == "continue" and value in [0,1] and not proposal.is_empty() and paired():
+		continue_votes[index] = bool(value)
+		ready_flags.fill(false)
+		transfer.notice = ""
+	elif action == "assist" and index==0 and value in [0,1,2]:
 		assist = value
 		ready_flags.fill(false)
 		ready_flags[1] = practice
@@ -848,11 +957,20 @@ func _apply_lobby(index: int, action: String, value: int) -> void:
 		seats[index] = value
 		ready_flags[index] = false
 	elif action == "ready" and seats[index] != 0 and paired() and value in [0,1]:
+		if continue_votes[0] != continue_votes[1]:
+			return
 		ready_flags[index] = bool(value)
 		if ready_flags[0] and ready_flags[1]:
 			if not practice and config_id() != room_config:
 				leave(Config.MISMATCH)
 				return
+			var destination := resume_destination()
+			if not destination.is_empty():
+				if destination != Catalog.identify(route):
+					_publish()
+					transfer.begin(destination)
+					return
+				run.continue_at(proposal.path)
 			state = State.COUNTDOWN
 			_mark("both_ready")
 			countdown = 3
@@ -1015,7 +1133,7 @@ func spawn(cause: String) -> void:
 		run.events.locate(str(run.trail.current.segment_id) if run.trail else "park", run.checkpoint, bike.position)
 		run.events.begin({"config":config, "route":str(route.route_id) if route else "park",
 			"route_version":route.signature() if route else config, "practice":practice,
-			"mode":drill.mode, "seats":seats, "assist":assist})
+			"mode":drill.mode if not run.resumed_cp else -1, "seats":seats, "assist":assist})
 	if server and not run.trial:
 		facts.bind(bike, controls, run)
 		_flush_ride()
@@ -1143,6 +1261,7 @@ func _motion_payload() -> Dictionary:
 	return frame
 
 func _event(kind: String) -> void:
+	_progress_event(kind,sample)
 	event_id += 1
 	if kind == "finish":
 		settlements += 1
@@ -1161,6 +1280,9 @@ func _critical(id: int, kind: String, frame: Dictionary) -> void:
 		settlements += 1
 	event_id = id
 	_accept(frame)
+	# A newer motion packet may already be on screen. Only the reliable
+	# checkpoint/finish can advance disk state, using its own validated path.
+	_progress_event(kind,frame)
 
 func _accept(frame: Dictionary) -> void:
 	if not playback.push(frame):
@@ -1178,6 +1300,8 @@ func render_frame() -> Dictionary:
 func _motion(frame: Dictionary) -> void:
 	if not server and state == State.RUNNING and not muted and not sample.get("done",false):
 		frame = RideSync.decode_motion(frame)
+		if frame.get("attempt") != attempt:
+			return
 		if route and frame.get("trail") is Array:
 			var t: Array = frame.trail
 			var segment := route.find(t[0].back())
@@ -1199,12 +1323,19 @@ func _motion(frame: Dictionary) -> void:
 
 func _publish() -> void:
 	for id in _targets():
-		_sync.rpc_id(id, state, seats, ready_flags, pressed, countdown, strokes, last_side, attempt, assist, paused, choices, run.trial, paired())
+		_sync.rpc_id(id, state, seats, ready_flags, pressed, countdown, strokes, last_side, attempt, assist, paused, choices, run.trial, paired(), transfer.epoch,
+			proposal, continue_votes, run.resumed_cp)
 	changed.emit()
 
 @rpc("authority", "call_remote", "reliable")
-func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, total: int, side: int, token: int, level: int, suspended := false, votes: Array = [0,0], trial := false, joined := true) -> void:
+func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, total: int, side: int, token: int, level: int, suspended := false, votes: Array = [0,0], trial := false, joined := true, epoch := 0,
+		point: Dictionary = {}, selections: Array = [false,false], resumed := 0) -> void:
 	if server or state == State.HOME:
+		return
+	if state == State.CONNECTING:
+		transfer.epoch = epoch
+		transfer.serial = epoch
+	elif epoch != transfer.epoch or token < attempt:
 		return
 	if stage == State.COUNTDOWN and config_id() != room_config:
 		leave(Config.MISMATCH)
@@ -1221,7 +1352,12 @@ func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, 
 	paused = suspended
 	partner_present = joined
 	choices.assign(votes)
+	if choices != [0,0] or stage == State.COUNTDOWN:
+		transfer.notice = ""
 	run.trial = trial
+	run.resumed_cp = resumed
+	proposal = point
+	continue_votes = selections
 	if attempt != token or state != State.RUNNING:
 		calls.clear()
 		# Keep the restored snapshot while both riders confirm their seats.

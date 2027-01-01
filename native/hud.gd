@@ -46,6 +46,8 @@ var controls: Label
 var meter_start := 0.0
 var replay: Button
 var retry_section: Button
+var switch_course: Button
+var finish_exit: Button
 const Navigation = preload("res://menu_navigation.gd")
 var pad := false
 var leave_button: Button
@@ -162,7 +164,7 @@ func _button(title: String, y: int, action: Callable, main := false, x := 44, wi
 func _join() -> void:
 	address.release_focus()
 	var value := address.text.strip_edges()
-	if room.route and room.route.route_id == Forest.ID and not "." in value:
+	if not Catalog.identify(room.route).is_empty() and not "." in value:
 		if value.is_empty():
 			room.notice = Room.Directory.ERRORS.INVALID
 			room.changed.emit()
@@ -184,6 +186,10 @@ func _ride_hint(message: String) -> String:
 	return message.replace(" S", " LT").replace(" W", " A").replace("按 R", "按 Y")
 
 func navigate(event: InputEvent) -> bool:
+	if room.state == Room.State.LOBBY and room.transfer.busy():
+		if Navigation.intent(event) == "back":
+			room.transfer.cancel()
+		return event is InputEventKey or event is InputEventJoypadButton
 	if running and room.can_signal():
 		var kind := Room.Signals.intent(event)
 		if kind == Room.Signals.TOGGLE:
@@ -191,6 +197,11 @@ func navigate(event: InputEvent) -> bool:
 			return true
 		if kind != Room.Signals.NONE and signals_visible:
 			room.send_signal_request(kind)
+			return true
+	if running and room.sample.get("done",false) and not room.other_course().is_empty():
+		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N) \
+				or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_X):
+			_vote_course()
 			return true
 	if running and room.sample.get("done",false) and room.can_retry_section():
 		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T) \
@@ -203,7 +214,10 @@ func navigate(event: InputEvent) -> bool:
 	if running:
 		if room.sample.get("done", false):
 			if action == "back":
-				room.leave()
+				if room.transfer.busy():
+					room.transfer.cancel()
+				else:
+					room.leave()
 				return true
 			if action == "accept":
 				if room.practice and room.drill.mode != Drill.FULL:
@@ -382,7 +396,7 @@ func _rebuild() -> void:
 	if home:
 		_button("单人练习    ·    AI 队友", 210, room.start_practice)
 		var forest := room.route != null and room.route.route_id == Forest.ID
-		address.placeholder_text = "局域网 IP 或 8 位房间码" if forest else "房主的局域网 IP"
+		address.placeholder_text = "局域网 IP 或 8 位房间码" if not Catalog.identify(room.route).is_empty() else "房主的局域网 IP"
 		_label("局域网 / 私房" if forest else "局域网联机", 284, 20)
 		if forest:
 			_button("创建房间",319,room.host,true,44,159)
@@ -424,7 +438,19 @@ func _rebuild() -> void:
 			ips.mouse_filter = Control.MOUSE_FILTER_STOP
 		else:
 			_label(("加密私房    " if room.room_tls else "本机房间码    ") + room.room_code if room.room_code else "已连接    " + address.text, 264, 16, GREY)
-		_label("已暂停 · 原腿保留，请重新准备" if room.paused else "点击选择你控制的一侧", 321, 17)
+		if room.transfer.busy():
+			_label("正在载入 · "+Room.Coop.describe(room.proposal),345,18)
+			_button("取消换关",425,room.transfer.cancel,true)
+			return
+		var can_continue := not room.paused and not room.proposal.is_empty() and room.paired()
+		if can_continue:
+			var pick_title := "取消续关" if room.continue_votes[me] else "续关"
+			var choice := _button(pick_title+" · "+Room.Coop.describe(room.proposal),316,
+				room.act.bind("continue",int(not room.continue_votes[me])),false)
+			choice.size.y = 36
+			choice.add_theme_font_size_override("font_size",16)
+		else:
+			_label("已暂停 · 原腿保留，请重新准备" if room.paused else "点击选择你控制的一侧", 321, 17)
 		for s in [1, 2]:
 			var pick := "我 · " if s == side else ("队友 · " if s == other else "")
 			var btn := _button(pick + ROLE[s], 360, room.act.bind("seat", 0 if side == s else s), s == side, 44 + (s-1)*171, 159)
@@ -434,16 +460,27 @@ func _rebuild() -> void:
 		var status := "队友已准备" if room.ready_flags[1-me] else "等待队友准备"
 		if not room.paired():
 			status = "等待队友加入…" if not room.notice else room.notice
+		var mismatch: bool = can_continue and room.continue_votes[me] != room.continue_votes[1-me]
+		if mismatch:
+			status = "你想续关 · 等待队友同意" if room.continue_votes[me] else "队友想续关 · 请选择是否同意"
+		elif can_continue:
+			status = ("从存档出发" if room.continue_votes[me] else "从本关起点出发")+" · "+status
+		if room.transfer.notice and not mismatch:
+			status = room.transfer.notice
+		if not room.coop.notice.is_empty() and not Catalog.identify(room.route).is_empty():
+			_label(room.coop.notice,460,14,ORANGE)
 		var label := _label(status, 434, 16, GREY)
 		if room.paused and room.server and not room.guest:
 			reservation = label
-		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.paired() or side == 0
+		_button("取消准备" if room.ready_flags[me] else "准备", 489, room.act.bind("ready", int(not room.ready_flags[me])), true).disabled = not room.paired() or side == 0 or mismatch
 	else:
 		_label("我控制" + ROLE[side], 241, 30, COLORS[side])
 		_label(("AI 控制" if room.practice else "队友控制") + ROLE[other], 289, 18, COLORS[other])
 		_label(str(room.countdown), 344, 80, ORANGE)
 		var start_title := "即将进入山路" if room.route else "即将进入八字训练场"
-		if room.run.trial:
+		if room.run.resumed_cp:
+			start_title = "续关 CP%02d · 本轮单独计时" % room.run.resumed_cp
+		elif room.run.trial:
 			start_title = "分段练习  CP04 → CP06  ·  左脚先踩"
 		elif room.practice:
 			start_title = Drill.TITLES[room.drill.mode] + "    ·    左脚先踩"
@@ -790,15 +827,37 @@ func _update_experience(f: Dictionary) -> void:
 	if not hints:
 		toast.modulate.a = 0.0
 
+func _vote_course() -> void:
+	if room.transfer.busy():
+		room.transfer.cancel()
+	else:
+		room.quick_replay(Room.Replay.SWITCH)
+
 func _show_votes() -> void:
 	if room.practice:
 		return
 	var me := room.local_index()
 	var mine := room.choices[me]
 	var other := room.choices[1-me]
-	var names := ["未选择","整关","分段"]
+	var info := Catalog.entry(room.other_course())
+	var title: String = info.get("title","换关")
+	var names := ["未选择","整关","分段",title]
 	var help := "选项不同，请重新选择" if mine and other and mine != other else "双方选定同一项后开始"
 	finish_vote.text = "我  %s    ·    队友  %s        %s" % [names[mine],names[other],help]
+	if not info.is_empty() and is_instance_valid(switch_course):
+		var loading := room.transfer.busy()
+		replay.disabled = loading
+		if room.can_retry_section():
+			retry_section.disabled = loading
+		if loading:
+			var wait := "等待队友载入" if room.transfer.loaded else "载入赛道中"
+			var seconds := ceili(maxi(0,room.transfer.deadline-Time.get_ticks_msec())/1000.0)
+			finish_vote.text = "%s    ·    %s    ·    %d 秒后取消" % [title,wait,seconds]
+			switch_course.text = "取消换关"
+		else:
+			switch_course.text = "撤销换关" if mine == Room.Replay.SWITCH else "去"+title
+			if not mine and not other and room.transfer.notice:
+				finish_vote.text = room.transfer.notice + "    ·    可重新选择"
 	replay.text = "撤销整关" if mine == Room.Replay.FULL else "重试整关"
 	if room.can_retry_section():
 		retry_section.text = "撤销分段" if mine == Room.Replay.TRIAL else "练习 CP04–06"
@@ -817,6 +876,8 @@ func _show_result(f: Dictionary, full: bool) -> void:
 		result = "分段练习  ·  不计入全程最佳"
 		if failure:
 			result = Experience.reason(failure).get_slice(" · ",0) + "  ·  可重新选路"
+	elif room.run.resumed_cp:
+		result = "从 CP%02d 续关 · 不计整关最佳" % room.run.resumed_cp
 	elif full and ticks > 0:
 		var key := Experience.record_revision(room.config_id(), f, room.practice)
 		race_records.open(room.layout, key)
@@ -844,7 +905,7 @@ func _show_result(f: Dictionary, full: bool) -> void:
 	if f.has("trail") and f.trail.route == Forest.ID and f.trail.path.size() > 5:
 		name += "  /  " + ("断桥捷径" if Forest.SHORT in f.trail.path else "缓坡绕行")
 	if full and passed and Catalog.next_level(Catalog.START,f,trial)==Catalog.SECOND:
-		_label("下一关 · 返回选图进入雾岭栈道",63,17,Color("9df6d0"),337)
+		_label("下一关 · 返回选图进入雾岭栈道" if room.practice else "下一关 · 雾岭栈道",63,17,Color("9df6d0"),337)
 	_label(name if full else Drill.TITLES[room.drill.mode],166,18,GREY,336)
 	_label(Experience.time_text(ticks),199,47,Color("9df6d0") if passed else ORANGE,336)
 	_label(result if not result.is_empty() else "本轮用时",260,18,WHITE,336)
@@ -871,7 +932,7 @@ func _show_result(f: Dictionary, full: bool) -> void:
 			var row := int(i/4)
 			var x := 336 + col*155
 			var y := 364 + row*52 if rows.size() > 4 else 397 + row*34
-			var idx := i + (Room.CourseRun.TRIAL_START if trial else 0)
+			var idx := i + (Room.CourseRun.TRIAL_START if trial else room.run.resumed_cp)
 			var end := "CP%02d" % (idx+1)
 			if i == splits.size()-1:
 				end = ("中止" if failure else end) if trial else "终点"
@@ -888,7 +949,18 @@ func _show_result(f: Dictionary, full: bool) -> void:
 	if section:
 		retry_section = _button("练习 CP04–06",518,room.quick_replay.bind(Room.Replay.TRIAL),false,524,222)
 		keys = "A 整关    Y 分段    B 返回" if pad else "Enter 整关    T 分段    Esc 返回"
-	_button("退出练习" if room.practice else "离开房间",518,room.leave,false,760 if section else 732,184 if section else 212)
+	finish_exit = _button("退出练习" if room.practice else "离开房间",518,room.leave,false,760 if section else 732,184 if section else 212)
+	if not room.other_course().is_empty():
+		switch_course = _button("",518,_vote_course,true,336,162)
+		replay.position.x = 508
+		replay.size.x = 124 if section else 286
+		if section:
+			retry_section.position.x = 642
+			retry_section.size.x = 158
+			retry_section.add_theme_font_size_override("font_size",17)
+		finish_exit.position.x = 810
+		finish_exit.size.x = 134
+		keys = ("X 换关    " if pad else "N 换关    ") + keys
 	_label(keys,585,15,GREY,336)
 	_show_votes()
 	finish_panel.size = Vector2(1280,720)

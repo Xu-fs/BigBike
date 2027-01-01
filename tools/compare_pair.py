@@ -105,7 +105,9 @@ def compare(host, guest):
     verified = (matches and all(r["done"] and r["settlements"] == 1 for r in last)
                 and bool(source) and max(source) < 1e-5)
     if dedicated:
-        verified = verified and all(r['cp'] == 6 and len(r['branch']) == 7 and r['elapsed'] > 0 for r in last)
+        finish = {'forest_bridge_v4': (6, 'summit'), 'mist_ridge_v1': (3, 'refuge')}
+        verified = verified and all(r['branch'] and (r['cp'], r['branch'][-1]) == finish.get(r['route'])
+                                    and len(r['branch']) == r['cp'] + 1 and r['elapsed'] > 0 for r in last)
     pauses = []
     since = None
     for r in host:

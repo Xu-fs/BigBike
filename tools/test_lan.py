@@ -16,6 +16,9 @@ import compare_pair
 from phase_probe import check_phase
 
 parser = argparse.ArgumentParser()
+parser.add_argument('--resume-only', action='store_true', help='Restart two isolated players and exchange hosts')
+parser.add_argument('--campaign', action='store_true', help='Continue from forest to ridge with the same two players')
+parser.add_argument('--transfer-only', action='store_true', help='Inject only the finish to exercise transfer rollback')
 parser.add_argument('--app', type=Path, required=True)
 parser.add_argument('--project', type=Path)
 parser.add_argument('--secure', action='store_true', help='Use temporary localhost TLS credentials for --rooms')
@@ -46,6 +49,15 @@ if args.mixed_quality and (not args.capture_dir or args.route not in ('forest','
                            or args.rooms or args.dedicated or args.profile or args.adventure
                            or args.signals_only or args.experience_only or args.retry_only):
     parser.error('--mixed-quality requires --capture-dir and a two-client forest ride')
+if args.resume_only:
+    args.route = 'forest'
+if args.transfer_only:
+    if args.dedicated or args.rooms:
+        parser.error('--transfer-only uses the LAN host fixture')
+    args.route = 'forest'
+    args.experience_only = True
+if args.campaign and (args.route not in ('forest','forest-jump') or args.experience_only or (args.dedicated and not args.finish)):
+    parser.error('--campaign requires a forest ride and --finish for dedicated')
 if args.profile and (not args.project or args.route != 'forest' or sys.platform == 'win32'):
     parser.error('--profile requires macOS/Linux, --project native --route forest')
 if args.secure and not args.rooms:
@@ -106,9 +118,13 @@ def save_pairs(log):
 
 
 class Client:
-    def __init__(self, folder, name, udp=port):
+    def __init__(self, folder, name, udp=port, restart=False, route=None):
         self.path = Path(folder) / name
-        self.path.mkdir()
+        self.path.mkdir(exist_ok=restart)
+        if restart:
+            # Retain only the game's persistent files across process launches.
+            for path in [*self.path.glob('*.cmd'),self.path/'state.json',self.path/'state.tmp']:
+                path.unlink(missing_ok=True)
         if args.mixed_quality and name in ('one','two'):
             quality = 0 if name == 'one' else 2
             (self.path/'presentation.cfg').write_text(f'[display]\nquality={quality}\n[audio]\nmute=true\n',encoding='utf-8')
@@ -118,9 +134,10 @@ class Client:
             cmd.append('--headless')
         if args.project:
             cmd.extend(['--path', args.project.resolve()])
-        if args.route == 'mist':
+        route = route or args.route
+        if route == 'mist':
             cmd.append('res://levels/mist_ridge.tscn')
-        if args.route in ('forest', 'forest-jump'):
+        if route in ('forest', 'forest-jump'):
             cmd.append('res://levels/forest_bridge/forest_bridge.tscn')
         cmd.extend(['--', '--bb-test'])
         if args.gate_relay:
@@ -238,9 +255,9 @@ def saved_archive(player, run_id, host, settlements):
     return evidence
 
 
-def archive_pair(a, b, run_id, host_settlements=1):
+def archive_pair(a, b, run_id, host_settlements=1,guest_settlements=1):
     host = saved_archive(a, run_id, True, host_settlements)
-    guest = saved_archive(b, run_id, False, 1)
+    guest = saved_archive(b, run_id, False, guest_settlements)
     compare_pair.assert_foundation_pair(host, guest, args.dedicated or args.rooms)
     assert run_id not in finished
     finished[run_id] = host, guest
@@ -448,7 +465,7 @@ def lap(a, b, side):
         a.wait(state=0)
         b.wait(state=0)
         for c in [a,b]:
-            progress = json.loads((c.path/'progress.json').read_text())
+            progress = json.loads((c.path/'last-ride.json').read_text())
             assert progress['attempt']==3
         print('PASS unload, pause, reconnect, roles, full state, ready again, saved progress')
         return
@@ -527,6 +544,7 @@ def practice(player):
     player.wait(state=0, drill=0, authority=False)
     print('PASS drill selector, relay, single result, retry, personal best')
     assert not (player.path/'progress.json').exists()
+    assert not (player.path/'last-ride.json').exists()
     print('PASS practice, swap, AI relay, brakes, vote, pause, resume, separate progress')
 
 
@@ -772,6 +790,9 @@ def mountain(a, b):
     assert host["retries"] == retries and host["tick"] == ends[0][0] and host["splits"] == ends[0][1:]
     if forest:
         verify_review(a, b, ends[0])
+    if args.campaign:
+        continue_course(a,b,attempt,roles)
+        return
     rematch(a, b, attempt + 1, roles)
 
 
@@ -850,6 +871,87 @@ def retry_trials(a, b):
     print('PASS conflict, cancellation, isolated scores, full replay, countdown drop and clean lobby')
 
 
+def continue_course(a,b,attempt,roles,fixture=False):
+    pair = (a,b)
+    previous = a.wait(done=True,settled=1)['run_id']
+    assert previous and b.wait(done=True)['run_id'] == previous
+    if not args.dedicated and not args.rooms:
+        a.send('remember_course')
+    a.send('next')
+    b.send('rematch')
+    for p in pair:
+        p.wait(choices=[3,1],done=True,loading=False)
+    if fixture and args.capture_dir:
+        a.send('capture')
+        a.wait()
+        shutil.copyfile(a.path/'ride.png',args.capture_dir/'course-selection.png')
+    if fixture:
+        for delay,reason in ((-1,'关卡版本不一致或加载失败'), (1800,'已取消换关'), (16000,'换关超时，请重试')):
+            b.send(f'load_ms {delay}')
+            if delay != -1:
+                a.send('next')
+            b.send('next')
+            if delay == 1800:
+                a.wait(loading=True,built=True)
+                b.send('escape')
+            for p in pair:
+                s = p.wait(timeout=20,load_notice=reason,loading=False,done=True,course='forest_bridge',
+                           choices=[0,0],run_id=previous,settled=1,trails=1)
+            print('PASS rollback',reason)
+        a.send('next')
+    b.send('load_ms 1250')
+    b.send('next')
+    a.wait(loading=True,built=True,done=True)
+    time.sleep(.45)
+    for p in pair:
+        p.wait(state=4,loading=True,done=True,settled=1,attempt=attempt)
+    for p in pair:
+        s = p.wait(state=3,course='mist_ridge',role=roles,loading=False,trails=1,authority=False)
+        print('LOAD',p.path.name,s['load_us'],s['epoch'])
+    for p in pair:
+        s = p.wait(state=4,course='mist_ridge',cp=0,branch=['lookout'],done=False,
+                   role=roles,attempt=attempt+1,settled=1,min_tick=2)
+        assert s['countdown_trace'] == [3,2,1] and s['experience'][0] < 90 and not s['team'], s
+        assert s['run_id'] and s['run_id'] != previous and s['authority'] == (p is a and not (args.dedicated or args.rooms))
+    assert a.wait()['run_id'] == b.wait()['run_id']
+    if not args.dedicated and not args.rooms:
+        a.send('old_course')
+        time.sleep(.2)
+        b.wait(state=4,course='mist_ridge',settled=1,done=False,role=roles)
+    if fixture and args.capture_dir:
+        b.send('capture')
+        b.wait()
+        shutil.copyfile(b.path/'ride.png',args.capture_dir/'after-transfer.png')
+    if fixture:
+        a.send('finish_course')
+    else:
+        for p in pair:
+            p.send('drive')
+    ends = [p.wait(timeout=85,done=True,settled=2,cp=3,attempt=attempt+1,
+                   branch=['lookout','scree','boardwalk','refuge']) for p in pair]
+    assert ends[0]['experience'] == ends[1]['experience'] and ends[0]['team'] == ends[1]['team']
+    archive_pair(a,b,ends[0]['run_id'],2,2)
+    print('PASS consecutive courses and unique archives',ends[0]['experience'])
+    if fixture:
+        b.send('load_ms 3000')
+        for p in pair:
+            p.send('next')
+        a.wait(loading=True)
+        b.send('drop')
+        b.wait(state=0)
+        a.wait(state=2,paired=False,loading=False,course='mist_ridge',trails=1)
+        print('PASS disconnect while loading')
+        # This scene starts directly in mist, unlike the authority that switched in place.
+        replacement = Client(a.path.parent,'replacement',route='mist')
+        try:
+            replacement.send('join 127.0.0.1')
+            replacement.wait(state=2,paired=True,course='mist_ridge')
+            a.wait(state=2,paired=True,course='mist_ridge')
+            print('PASS fresh ridge player connected to transitioned room')
+        finally:
+            assert replacement.close()
+
+
 def experience_only(a,b):
     a.send('host')
     a.wait(state=2)
@@ -864,6 +966,10 @@ def experience_only(a,b):
     # start/finish ordering is covered deterministically by transport.gd.
     for player in (a,b):
         player.wait(state=4, attempt=1, min_tick=1)
+    if args.transfer_only:
+        a.send('finish_course')
+        continue_course(a,b,1,[1,2],True)
+        return
     a.send('test_finish')
     for player in (a,b):
         state = player.wait(done=True,settled=1)
@@ -1206,6 +1312,9 @@ def dedicated(server, a, b, spare):
         assert ends[0]['team'] == ends[1]['team'] and ends[0]['experience'] == ends[1]['experience']
         archive_pair(a,b,ends[0]['run_id'])
         verify_review(a,b,ends[0]['experience'])
+        if args.campaign:
+            continue_course(a,b,4,[2,1])
+            return
         rematch(a,b,5,[2,1])
         print('PASS dedicated full ride and replay', ends[0]['experience'])
 
@@ -1322,6 +1431,8 @@ def private_rooms(root):
             verify_review(a,b,ends[0]['experience'])
             archive_pair(a,b,ends[0]['run_id'])
             print('PASS private full ride after rejoin',ends[0]['experience'])
+            if args.campaign:
+                continue_course(a,b,3,[1,2])
             return
         # Both seats remain connected after the invitation expires.
         time.sleep(16)
@@ -1364,7 +1475,127 @@ def private_rooms(root):
         assert directory.returncode == 0 and all(results) and 'ERROR:' not in logs, logs[-800:]
 
 
+def restart_pair(root):
+    players = []
+    protected = ('progress.json','practice-v1.json','keyboard.cfg','presentation.cfg')
+    def launch():
+        for name in ('first','second'):
+            players.append(Client(root,name,restart=True))
+    def stop():
+        results = [p.close() for p in players]
+        players.clear()
+        assert all(results)
+    def connect(host,guest):
+        host.send('host')
+        host.wait(state=2)
+        guest.send('join 127.0.0.1')
+        guest.wait(state=2)
+        for leg,p in enumerate((host,guest),1):
+            p.send(f'seat {leg}')
+        for p in players:
+            p.wait(role=[1,2])
+    def progress(p):
+        return json.loads((p.path/'coop-v1.json').read_text())
+    def confirm(host,guest):
+        host.send('continue 1')
+        guest.wait(continue_votes=[True,False])
+        guest.send('ready')
+        guest.wait(flags=[False,False],state=2)
+        host.send('continue 0')
+        guest.wait(continue_votes=[False,False])
+        for p in players:
+            p.send('continue 1')
+        for p in players:
+            p.wait(continue_votes=[True,True])
+            p.send('ready')
+    for name in ('first','second'):
+        path = Path(root)/name
+        path.mkdir()
+        for file in protected:
+            (path/file).write_text('{"cp":6,"finished":true,"owner":"'+name+'"}' if file.endswith('.json')
+                                   else '[test]\nname="'+name+'"\n')
+    try:
+        launch()
+        a,b = players
+        connect(a,b)
+        for p in players:
+            p.wait(proposal={},progress_revision=0)
+            p.send('ready')
+        for p in players:
+            p.wait(state=4,min_tick=2)
+        a.send('finish_course')
+        for p in players:
+            p.wait(done=True,progress_revision=1,settled=1)
+            data = progress(p)
+            assert data['version']==1 and data['levels']['forest_bridge']['done']
+        a.send('finish_again')
+        b.wait(settled=1,progress_revision=1)
+        stop()
+        print('PASS fresh, legacy summary untouched, one unlock after duplicate finish')
+        launch()
+        a,b = players
+        connect(b,a)
+        for p in players:
+            s = p.wait(progress_revision=1)
+            assert s['proposal']['id']=='mist_ridge' and s['proposal']['cp']==0, s
+        confirm(b,a)
+        for p in players:
+            p.wait(state=4,course='mist_ridge',cp=0,attempt=1)
+            p.send('drive')
+        for p in players:
+            p.wait(timeout=30,cp=1,progress_revision=2)
+            p.send('coast')
+        # Kill only this test's own two processes after the checkpoint writes.
+        for p in players:
+            p.p.kill()
+            p.p.wait(timeout=5)
+        players.clear()
+        print('PASS swapped host, explicit refusal and agreement, ridge CP01 persisted')
+        (Path(root)/'first'/'coop-v1.json').write_text('{',encoding='utf-8')
+        launch()
+        a,b = players
+        connect(a,b)
+        # The host recovered the previous snapshot. The guest offers the farther checkpoint.
+        expected = progress(b)['levels']['mist_ridge']
+        for p in players:
+            s = p.wait(progress_revision=1 if p is a else 2,proposal=expected)
+            assert s['proposal']['path']==['lookout','scree'],s
+            assert ('备份' in s['progress_notice']) == (p is a)
+        print('PASS crash recovery, host backup revision 1, guest revision 2, common proposal',expected)
+        confirm(a,b)
+        for p in players:
+            s = p.wait(state=4,course='mist_ridge',cp=1,resumed=1,min_tick=1)
+            assert s['experience'][0]<90 and s['branch']==['lookout','scree'] and not s['team']
+        b.send('drop')
+        b.wait(state=0)
+        frozen = a.wait(paused=True,cp=1,resumed=1)
+        b.send('retry')
+        b.wait(paused=True,cp=1,resumed=1,branch=frozen['branch'],experience=frozen['experience'])
+        for p in players:
+            p.send('ready')
+        for p in players:
+            p.wait(state=4,cp=1,attempt=2,resumed=1)
+            p.send('drive')
+        for p in players:
+            p.wait(timeout=60,done=True,settled=1,cp=3,progress_revision=4 if p is a else 5)
+            doc = progress(p)
+            assert all(row['done'] for row in doc['levels'].values()), doc
+            if p is a:
+                assert any(copy.read_text()=='{' for copy in p.path.glob('coop-v1.json.replaced-*'))
+            scores = json.loads((p.path/'course-results-v1.json').read_text())['records']
+            assert len(scores)==1 and next(iter(scores.values()))['wins']==1, scores
+            for file in protected:
+                assert p.path.name in (p.path/file).read_text(),file
+        print('PASS checkpoint continuation, no partial personal best, isolated settings and records',doc)
+    finally:
+        if players:
+            stop()
+
+
 with tempfile.TemporaryDirectory() as root:
+    if args.resume_only:
+        restart_pair(root)
+        sys.exit(0)
     if args.profile:
         from profile_rooms import profile
         profile(Path(root), Server, Client)
@@ -1386,6 +1617,8 @@ with tempfile.TemporaryDirectory() as root:
         else:
             suite(*clients)
     except Exception:
+        if server:
+            print(server.log.read_text(encoding='utf-8',errors='replace')[-1300:])
         for client in clients:
             print((client.path/'godot.log').read_text(encoding='utf-8',errors='replace')[-1300:])
         raise

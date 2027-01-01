@@ -94,6 +94,14 @@ func inspect_blends(frame: Dictionary) -> void:
 	for fps in [30,60,144]:
 		frame.attempt += 1
 		var dt := 1.0/float(fps)
+		var stop := frame.duplicate(true)
+		stop.merge({"angle":1.0,"rpm":0.0,"active":-1},true)
+		rig.follow_sample(stop,1.0,dt)
+		stop.angle = 1.16
+		for j in ceili(0.05*fps):
+			rig.follow_sample(stop,1.0-exp(-28.0*dt),dt)
+		check(absf(rig.phase-stop.angle)<0.01,"stationary crank converges in 50 ms")
+		frame.attempt += 1
 		for i in range(fps*6):
 			var t := i*dt
 			frame.angle = fposmod(t*7.6,TAU)

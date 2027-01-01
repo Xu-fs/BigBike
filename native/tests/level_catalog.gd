@@ -14,6 +14,24 @@ func check(ok: bool, message: String) -> void:
 
 func run() -> void:
 	check(Catalog.valid(),"level catalog")
+	var probe := Room.new()
+	probe.route = Catalog.Forest.build()
+	root.add_child(probe)
+	probe.state = Room.State.RUNNING
+	probe.attempt = 3
+	probe.transfer.epoch = 2
+	probe.transfer.serial = 2
+	probe.sample = {"done":true,"trail":{"route":Catalog.Forest.ID,"segment":&"summit","last":true}}
+	check(probe.other_course() == Catalog.SECOND, "authority picks next")
+	probe.transfer._start(Catalog.SECOND)
+	check(not probe.transfer._configure(999), "version mismatch")
+	probe.transfer._clear()
+	probe.transfer._prepare(2,3,Catalog.SECOND,1,"")
+	probe.transfer._prepare(3,2,Catalog.SECOND,1,"")
+	check(not probe.transfer.busy(),"stale prepare")
+	probe.run.trial = true
+	check(probe.other_course().is_empty(),"trial does not grant transfer")
+	probe.free()
 	for invalid in [{"id":Catalog.START},{"next":&"unknown"},{"next":Catalog.START},
 			{"scene":"res://missing.tscn"},{"version":0}]:
 		var items := Catalog.ENTRIES.duplicate(true)

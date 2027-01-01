@@ -31,14 +31,21 @@ static func checkpoints(route: Route) -> Dictionary:
 		points[part.segment_id] = part.sample(at)
 	return points
 
-static func next_level(id: StringName, frame: Dictionary, trial: bool) -> StringName:
+static func identify(route: Route) -> StringName:
+	if route:
+		for item: Dictionary in ENTRIES:
+			if item.route == route.route_id:
+				return item.id
+	return &""
+
+static func completed(id: StringName, frame: Dictionary, trial: bool) -> bool:
 	var item := entry(id)
-	if item.is_empty() or not frame.get("done",false) or trial:
-		return &""
 	var trail: Dictionary = frame.get("trail",{})
-	if trail.get("route")!=item.route or not trail.get("last",false) or trail.get("segment")!=item.get("finish"):
-		return &""
-	return item.next
+	return not item.is_empty() and not trial and frame.get("done",false) \
+		and trail.get("route") == item.route and trail.get("last",false) and trail.get("segment") == item.finish
+
+static func next_level(id: StringName, frame: Dictionary, trial: bool) -> StringName:
+	return entry(id).next if completed(id,frame,trial) else &""
 
 static func valid(items: Array = ENTRIES) -> bool:
 	var by_id := {}

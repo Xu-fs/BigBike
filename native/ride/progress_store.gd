@@ -16,7 +16,7 @@ static func summary(frame: Dictionary) -> Dictionary:
 static func save(frame: Dictionary) -> void:
 	if frame.is_empty():
 		return
-	var path := preload("res://ride/profile_path.gd").file("progress.json")
+	var path := preload("res://ride/profile_path.gd").file("last-ride.json")
 	if path.is_empty():
 		return
 	var file := FileAccess.open(path, FileAccess.WRITE)

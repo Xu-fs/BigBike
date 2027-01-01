@@ -17,8 +17,25 @@ func _enter_tree() -> void:
 	if OS.get_environment("BB_PRIVATE_ROOM") == "1":
 		session.admissions = OS.get_environment("BB_SERVER_DIR")
 	session.route = Forest.build()
-	session.layout = preload("res://levels/pine_ridge.tres").duplicate()
+	session.layout = load(Room.Park.DEFAULT_PATH).duplicate()
 	session.layout.title = Forest.TITLE
+
+func stage_course(parent: Node, route: Room.TrailRoute, _layout: Room.Park.Layout) -> bool:
+	var trail := Node3D.new()
+	trail.name = "Trail"
+	parent.add_child(trail)
+	for segment in route.segments:
+		var road := Room.TrailRoad.new()
+		road.collision_only = true
+		road.segment = segment
+		trail.add_child(road)
+		if not road.floor_shape or not road.floor_shape.shape:
+			return false
+	return true
+
+func install_course(trail: Node3D) -> void:
+	$Trail.free()
+	trail.reparent(self, false)
 
 func _ready() -> void:
 	var raw := OS.get_environment("BB_SERVER_PORT")
@@ -26,15 +43,13 @@ func _ready() -> void:
 	if raw.is_empty():
 		raw = str(Room.PORT)
 	if DisplayServer.get_name() != "headless" or not raw.is_valid_int() or int(raw) < 1024 or int(raw) > 65535 \
-			or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or not room.route.validate():
+			or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or not room.route.validate() or not room.layout.validate():
 		printerr("BB_SERVER invalid headless mode, runtime directory, port or course")
 		get_tree().quit(2)
 		return
-	for segment in room.route.segments:
-		var road := Room.TrailRoad.new()
-		road.collision_only = true
-		road.segment = segment
-		add_child(road)
+	if not stage_course(self, room.route, room.layout):
+		get_tree().quit(2)
+		return
 	room.port = int(raw)
 	room.host()
 	if not room.server:
@@ -60,7 +75,7 @@ func _health(alive: bool) -> void:
 		out.store_string(JSON.stringify({"alive":alive,"pid":OS.get_process_id(),"port":room.port,
 			"snapshot_hz":room.snapshot_hz, "enet_rx":traffic_in, "enet_tx":traffic_out,
 			"physics_ms":Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000,
-			"build":Room.Info.BUILD,"protocol":room.protocol,"config":room.room_config,"state":room.state,
+			"build":Room.Info.BUILD,"protocol":room.protocol,"config":room.room_config,"route":room.route.route_id,"state":room.state,
 			"slots":[room.connections[0] != 0,room.connections[1] != 0],
 			"players":room._targets().size(),"paused":room.paused,"attempt":room.attempt,
 			"bikes":int(is_instance_valid(room.bike)), "tick":room.sample.get("tick",0),
