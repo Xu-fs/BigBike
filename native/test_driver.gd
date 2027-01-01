@@ -256,6 +256,8 @@ func _process(_delta: float) -> void:
 		"done": room.sample.get("done", false),
 		"valid": room.sample.valid if room.sample else [0,0],
 		"next": room.sample.leg if room.sample else -1,
+		"quality":get_parent().presentation.quality if get_parent().presentation else -1,
+		"silent":get_parent().presentation.muted if get_parent().presentation else false,
 		"active": room.sample.active if room.sample else -1,
 		"authority": is_instance_valid(room.bike),
 		"phase":snappedf(get_parent().get_node("Rider").phase, 0.01),

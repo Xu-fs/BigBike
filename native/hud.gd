@@ -20,6 +20,8 @@ const DARK := Color("0a1c23")
 const ROLE := ["未选择", "左腿", "右腿"]
 const COLORS := [WHITE, Color("43dfed"), Color("ffbf4d")]
 var room: Room
+const Bindings = preload("res://ride/local_input.gd")
+var bindings: Bindings
 var address := LineEdit.new()
 var content := Control.new()
 var ip_list := PackedStringArray()
@@ -50,6 +52,7 @@ var leave_button: Button
 var leave_until := 0
 const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
 const CourseGate = preload("res://levels/forest_bridge/timber_gate.gd")
+const Catalog = preload("res://levels/catalog.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Guide = preload("res://levels/route_guide.gd")
 const CourseMap = preload("res://course_map.gd")
@@ -76,6 +79,7 @@ var finish_drawn := false
 var map_buttons: Array[Button] = []
 
 func setup(session: Room) -> void:
+	bindings = get_parent().local_input
 	room = session
 	intro_enabled = bool(get_tree().get_meta("bb_intro_enabled",true))
 	race_records.path = room.records.path.replace(RecordStore.FILENAME, "course-results-v1.json") if not room.records.path.is_empty() else ""
@@ -176,7 +180,7 @@ func show_pad(enabled: bool) -> void:
 
 func _ride_hint(message: String) -> String:
 	if not pad:
-		return message
+		return bindings.hint(message)
 	return message.replace(" S", " LT").replace(" W", " A").replace("按 R", "按 Y")
 
 func navigate(event: InputEvent) -> bool:
@@ -260,6 +264,9 @@ func _practice_menu(side: int) -> void:
 		var fast := room.run.trail.preferred_exit == Forest.SHORT
 		_button("AI 领骑    ·    " + ("断桥捷径" if fast else "缓坡绕行"),203,_cycle_forest)
 		_label("点击切换领骑路线，实际走向由压弯决定",266,16,GREY)
+	elif room.route and room.route.route_id == Catalog.Ridge.ID:
+		_label("雾岭栈道 · 全程练习",210,23)
+		_label("碎石坡提前收脚，湿滑 S 弯轻压转向",266,16,GREY)
 	elif room.route:
 		_label("山路全程练习",210,23)
 		_label("按领骑提示通过分岔和合流",266,16,GREY)
@@ -294,7 +301,7 @@ func _practice_menu(side: int) -> void:
 		var finished := not room.records.lookup(i, side, room.assist).is_empty()
 		_bar(Vector2(44 + (i-1)*84, 467), Vector2(78, 4), COLORS[side] if finished else Color("253f48"))
 	var mapping := "空格 踩踏    %s 压弯    S 制动    W 下压" % ("A" if side == 1 else "D")
-	_label("RT 踩踏    左摇杆压弯    LT 制动    A 下压" if pad else mapping, 434, 16, GREY)
+	_label("RT 踩踏    左摇杆压弯    LT 制动    A 下压" if pad else bindings.hint(mapping), 434, 16, GREY)
 	_button("继续练习" if room.paused else "开始练习    →", 489, room.act.bind("ready", 1), true)
 
 func refresh() -> void:
@@ -322,14 +329,21 @@ func _switch_map() -> void:
 	if not map_buttons.is_empty():
 		map_buttons[0].grab_focus()
 
-func _select_map(forest: bool) -> void:
+func _map_id() -> StringName:
+	if room.route:
+		for entry in Catalog.ENTRIES:
+			if room.route.route_id==entry.route:
+				return entry.id
+	return &"park"
+
+func _select_map(id: StringName) -> void:
 	if room.state != Room.State.HOME:
 		return
-	if forest == (room.route != null and room.route.route_id == Forest.ID):
+	if id == _map_id():
 		map_picker = false
 		refresh()
 		return
-	var path := "res://levels/forest_bridge/forest_bridge.tscn" if forest else "res://main.tscn"
+	var path: String = "res://main.tscn" if id==&"park" else Catalog.entry(id).get("scene","")
 	if get_tree().change_scene_to_file(path) != OK:
 		map_picker = false
 		room.notice = "地图载入失败"
@@ -363,13 +377,13 @@ func _rebuild() -> void:
 	var home := room.state == Room.State.HOME
 	address.visible = home
 	_label(("单人练习" if room.practice else "双人协作") + "    /    " + room.layout.title, 158, 19, GREY)
-	_label("V0.6.0   •     " + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
+	_label("V%s   •     " % ProjectSettings.get_setting("application/config/version") + ("离线" if room.practice else "桌面版") + "      /      " + Room.Info.BUILD, 655, 14, GREY)
 	_label("方向键选择    A 确认    B 返回" if pad else "方向键选择    Enter 确认    Esc 返回", 682, 14, GREY)
 	if home:
 		_button("单人练习    ·    AI 队友", 210, room.start_practice)
 		var forest := room.route != null and room.route.route_id == Forest.ID
 		address.placeholder_text = "局域网 IP 或 8 位房间码" if forest else "房主的局域网 IP"
-		_label("局域网 / 本机专用服" if forest else "局域网联机", 284, 20)
+		_label("局域网 / 私房" if forest else "局域网联机", 284, 20)
 		if forest:
 			_button("创建房间",319,room.host,true,44,159)
 			_button("创建私房",319,room.private_room,false,215,159)
@@ -383,7 +397,7 @@ func _rebuild() -> void:
 		if room.notice and (room.host_retry or room.retry_address):
 			var again := _button("重新建房" if room.host_retry else "重新连接", 605, room.retry if room.host_retry or room.room_code else _join)
 			again.size.y = 39
-		elif not room.route or room.route.route_id == Forest.ID:
+		elif not room.route or room.route.route_id in [Forest.ID,Catalog.Ridge.ID]:
 			_button("选择地图    →", 599, _switch_map).size.y = 43
 		return
 	var exit_title := "取消连接" if room.state == Room.State.CONNECTING else "离开房间"
@@ -409,7 +423,7 @@ func _rebuild() -> void:
 			ips.tooltip_text = ips.text
 			ips.mouse_filter = Control.MOUSE_FILTER_STOP
 		else:
-			_label("本机房间码    " + room.room_code if room.room_code else "已连接    " + address.text, 264, 16, GREY)
+			_label(("加密私房    " if room.room_tls else "本机房间码    ") + room.room_code if room.room_code else "已连接    " + address.text, 264, 16, GREY)
 		_label("已暂停 · 原腿保留，请重新准备" if room.paused else "点击选择你控制的一侧", 321, 17)
 		for s in [1, 2]:
 			var pick := "我 · " if s == side else ("队友 · " if s == other else "")
@@ -556,6 +570,8 @@ func _process(_delta: float) -> void:
 	gate_panel.hide()
 	if hints and f.has("trail") and f.trail.has("coop") and f.relay < Crank.WARN_TICKS:
 		gate_tip.text = Room.CourseRun.Relay.hint(f.trail,pad)
+		if not pad:
+			gate_tip.text = bindings.hint(gate_tip.text)
 		gate_panel.visible = not gate_tip.text.is_empty()
 	pace_bg.visible = full
 	if full:
@@ -571,6 +587,8 @@ func _process(_delta: float) -> void:
 		marker.modulate.a = 0.0
 	else:
 		var lesson := coach.hint(f, leg, room.local_down, pad, coast)
+		if not pad:
+			lesson = bindings.hint(lesson)
 		marker.update_marker(get_parent().camera, get_parent().get_node("Rider").bike.pedals[leg],
 			leg, COLORS[leg+1], lesson, _delta)
 	rescue_bar.visible = f.relay >= Crank.WARN_TICKS
@@ -579,6 +597,9 @@ func _process(_delta: float) -> void:
 	turn_guide.visible = minimap.visible and (room.drill.mode == Drill.FULL or turn_drill)
 	if turn_guide.visible:
 		turn_guide.update_hint(f, room.layout, leg, pad, room.practice, turn_drill, room.assist == 2)
+		if not pad:
+			turn_guide.prompt.text = bindings.hint(turn_guide.prompt.text)
+			turn_guide.caption.text = bindings.hint(turn_guide.caption.text)
 	var waiting: bool = f.ack[room.local_index()] < room.local_seq
 	var key := "按下" if room.local_down else "松开"
 	var forest := panel_width == FOREST_PANEL
@@ -679,6 +700,10 @@ func _process(_delta: float) -> void:
 		cue.text = Experience.reason(f.reason)
 	elif hints and TurnGuide.Line.relay_due(f) and not f.air and f.braking == 0 and f.leg == leg:
 		cue.text = ("接力快超时了 · 松开再按 " if room.local_down else "接力快超时了 · 轻点 ") + ("RT" if pad else "空格")
+	if not pad:
+		controls.text = bindings.hint(controls.text)
+		if room.waiting_for_restart or rescue_bar.visible or cue.text.begins_with("接力快超时"):
+			cue.text = bindings.hint(cue.text)
 	feedback.text = status + "     /     标记门 %02d / %02d    转把 %+.0f°    倾角 %+.0f°" % [f.gate,room.layout.gate_count,rad_to_deg(f.steer),rad_to_deg(f.roll)]
 	if f.has("trail") or (room.practice and room.drill.mode != Drill.FULL):
 		feedback.text = status + "    ·    转把 %+.0f°    倾角 %+.0f°" % [rad_to_deg(f.steer), rad_to_deg(f.roll)]
@@ -686,25 +711,25 @@ func _process(_delta: float) -> void:
 func _map_selection() -> void:
 	_label("选择地图", 157, 28)
 	_label("路线预览 · 双人协作或 AI 练习", 197, 15, GREY)
-	for i in 2:
-		var forest := i == 1
-		var current := forest == (room.route != null and room.route.route_id == Forest.ID)
-		var y := 237+i*175
-		_bar(Vector2(44,y), Vector2(330,155), Color("20353c"))
+	var choices := [&"park",Catalog.START,Catalog.SECOND]
+	for i in choices.size():
+		var id: StringName = choices[i]
+		var current := id==_map_id()
+		var y := 226+i*121
+		_bar(Vector2(44,y), Vector2(330,112), Color("20353c"))
 		var thumb := CourseMap.new()
 		thumb.layout = load(Room.Park.DEFAULT_PATH)
 		thumb.preview = true
-		if forest:
-			thumb.set_route(Forest.build())
-		thumb.position = Vector2(52,y+10)
-		thumb.scale = Vector2(0.57,0.57)
+		if id!=&"park":
+			thumb.set_route(Catalog.build(id))
+		thumb.position = Vector2(49,y+9)
+		thumb.scale = Vector2(0.54,0.54)
 		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(thumb)
-		_label("林间桥" if forest else "松岭训练场",y+13,22,WHITE,200)
-		_label("双路线 · 断桥" if forest else "双圈 · 跳台",y+48,15,GREY,200)
-		_label("当前地图" if current else ("进阶挑战" if forest else "基础训练"),y+73,14,ORANGE if current else GREY,200)
-		var btn := _button("继续使用" if current else "选择此地图", y+102,_select_map.bind(forest),current,52,314)
-		btn.size.y = 44
+		_label("松岭训练场" if i==0 else Catalog.entry(id).title,y+6,20,WHITE,192)
+		_label(["双圈 · 跳台","双路线 · 断桥","碎石 · 湿滑 S 弯"][i],y+36,15,GREY,192)
+		var btn := _button("继续使用" if current else "选择此地图",y+65,_select_map.bind(id),current,192,170)
+		btn.size.y = 39
 		map_buttons.append(btn)
 	_button("镜头：" + ("开" if intro_enabled else "关"), 600,_toggle_intro,false,44,159).size.y = 44
 	_button("返回主页", 600,func(): map_picker=false; refresh(),false,215,159).size.y = 44
@@ -818,6 +843,8 @@ func _show_result(f: Dictionary, full: bool) -> void:
 	var name := room.layout.title
 	if f.has("trail") and f.trail.route == Forest.ID and f.trail.path.size() > 5:
 		name += "  /  " + ("断桥捷径" if Forest.SHORT in f.trail.path else "缓坡绕行")
+	if full and passed and Catalog.next_level(Catalog.START,f,trial)==Catalog.SECOND:
+		_label("下一关 · 返回选图进入雾岭栈道",63,17,Color("9df6d0"),337)
 	_label(name if full else Drill.TITLES[room.drill.mode],166,18,GREY,336)
 	_label(Experience.time_text(ticks),199,47,Color("9df6d0") if passed else ORANGE,336)
 	_label(result if not result.is_empty() else "本轮用时",260,18,WHITE,336)

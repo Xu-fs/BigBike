@@ -107,8 +107,39 @@ func run() -> void:
 	p.muted=true
 	p._apply()
 	check(AudioServer.is_bus_mute(AudioServer.get_bus_index(Audio.RIDE)) and AudioServer.is_bus_mute(AudioServer.get_bus_index(Audio.ENVIRONMENT)),"local mute")
+	var silent_frame := f.duplicate()
+	silent_frame.attempt = 4
+	p.update_presentation(silent_frame,true,f.position,0.016)
+	silent_frame.tick += 2
+	silent_frame.jumps += 1
+	silent_frame.cp += 1
+	silent_frame.done = true
+	p.update_presentation(silent_frame,true,f.position,0.016)
 	p.muted=false
 	p._apply()
+	p.update_presentation(silent_frame,true,f.position,0.016)
+	check(a.cue_counts[&"landing"]==1 and a.cue_counts[&"finish"]==1,"no delayed muted impacts")
+	p.update_presentation({},false,f.position,0.016)
+	var isolated := OS.get_environment("BB_QA_DIR")
+	if isolated.is_absolute_path():
+		p.settings_path = isolated.path_join("settings-%s.cfg" % OS.get_process_id())
+		p.persist = true
+		for index in [0,2,1]:
+			p._select_quality(index)
+			check(p.quality_picker.selected==index and int(root.msaa_3d)==index,"quality selection")
+			check(route.signature()==config_before,"quality changed route")
+			var range_end := float(p.vegetation.get_child(0).visibility_range_end)
+			check(range_end>=0.0 and is_equal_approx(p.sunlight.directional_shadow_max_distance,[38.0,70.0,105.0][index]),"quality shadow distance")
+		p.shake_button.button_pressed = true
+		p.quality = 0
+		p.shake = false
+		p._load_settings()
+		p._apply()
+		check(p.quality==1 and p.shake and p.shake_button.button_pressed and not p.muted,"restore independent camera shake")
+		p.set_shake(false)
+		p.persist = false
+		check(not p.shake_button.button_pressed,"camera button follows keyboard")
+
 	p.weather=2
 	p._apply()
 	p.update_presentation({},false,Vector3.ZERO,0.3)

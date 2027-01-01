@@ -4,6 +4,12 @@
 
 V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
 
+## 选图与桌面设置
+
+从「选择地图」进入松岭训练场、林间桥或雾岭栈道。林间桥全程完成后推荐进入第二关。当前可自由选图练习，局域网双方需要先选同一地图，换图需返回主页。雾岭栈道的 AI 会在碎石坡收脚，湿滑 S 弯要小幅压弯，回到硬土后交替发力爬坡。可从仓库根目录执行 `godot --path native res://levels/mist_ridge.tscn`。私房目前仅支持林间桥。
+
+F6 可以选择流畅、均衡、精细三档画质，默认均衡。镜头震动独立保存，C 键和开关同步。进入「窗口与按键」可选全屏或四种窗口尺寸，放不下时自动缩小。大厅或练习暂停时点选动作，按字母或空格完成改键，Esc 取消。B、C、H、M、Q、T 留给已有快捷键。踩踏、制动、下压、左右压弯与共同复位不可重复。改键写到本机 `user://keyboard.cfg`。下文示例均按默认键位。
+
 ## 林间桥
 
 主页「选择地图」可通过路网预览选择松岭和林间桥，或从仓库根目录运行 `godot --path native res://levels/forest_bridge/forest_bridge.tscn`。林间桥继承主场景，在创建道路和房间前注入独立路线。修改[控制点与路面](levels/forest_bridge/forest_route.gd)时，检查[地形与地标](levels/forest_bridge/forest_scenery.gd)、分段复位及[回放测试](tests/forest_bridge.gd)。地形目前假设路段沿负 Z 推进，调整溪谷或运木场时需要同步对应装饰坐标。当前本地地图修订 forest_bridge_v4（新增可选木闸接力，旧纪录隔离），支持结算后分段再挑战，离线可在准备页点「AI 领骑」换推荐路线，实际分支由车轮通过 CP05 的位置决定。
@@ -30,7 +36,7 @@ CP04 之后看左侧提示。进入合刹区时双方按住 S / LT，速度降�
 
 ## 声音与动态环境
 
-游戏右下角「F6 音画设置」可以用鼠标点击，也可按 F6 打开。骑行音效与环境音量分别调节，M 一键静音/恢复。林间桥可选晴空、阴天、小雨、黄昏、夜幕或自动变化（每累计骑行 75 秒切换天气），可关闭新增动态环境效果。选项存于 `user://presentation.cfg`，各玩家独立设置；雨天只改变视听，不改变车辆抓地或赛道。原有 C 镜头震动开关保留。
+游戏右下角「F6 音画设置」可以用鼠标点击，也可按 F6 打开。骑行音效与环境音量分别调节，M 一键静音/恢复。林间桥可选晴空、阴天、小雨、黄昏、夜幕或自动变化（每累计骑行 75 秒切换天气），可关闭新增动态环境效果。选项存于 `user://presentation.cfg`，各玩家独立设置；雨天只改变视听，不改变车辆抓地或赛道。C 键可独立切换落地镜头震动。
 
 松岭和林间桥共用路面、速度、刹车和踩踏反馈；林间桥包含空间水声、风吹植被、飞鸟、落叶及扬尘/水花。无界面进程跳过整个音画表现模块。专项复测见 [音画 QA](../docs/qa/ride-presentation.md)。
 
@@ -149,7 +155,7 @@ CP04 之后看左侧提示。进入合刹区时双方按住 S / LT，速度降�
 
 ## 本机私房
 
-林间桥主菜单保留「创建房间」和 IPv4 直连。另有「创建私房」用于本机测试，需要先启动目录服务。仅限同一台电脑。直接建房支持原来的两台局域网电脑。
+林间桥主菜单保留「创建房间」和 IPv4 直连。「创建私房」需要先启动目录服务。默认只连接本机。使用授权的测试网关时，以[双端采集脚本](../docs/qa/V0.6-05.md)指定受信域名、CA 和端口，沿用 HTTPS 和 WSS。未提供公共服务。局域网两台电脑仍可直接建房。
 
 在仓库根目录运行，GODOT 和 TMPDIR 按[交接](../BigBike_HANDOFF.md#从仓库根目录复测)设置。运行路径必须尚不存在，默认 TCP 27432 和每个房间独立的本地 UDP 端口。
 
@@ -159,7 +165,7 @@ python3 tools/room_service.py --app "$GODOT" --project native --runtime "$TMPDIR
 
 另外启动两个相同构建的客户端，选择林间桥。第一人点「创建私房」，第二人输入大厅中显示的 8 位码再点「加入房间」。两人各选一条腿并准备。断线回座请在原窗口点「重新连接」。默认邀请有效 10 分钟，在场双方可以继续骑行。运行目录中创建空文件 stop 或在终端按 Ctrl+C 停服。服务重启后需要重新建房。
 
-如需搭配已导出的客户端，把上面命令中的 `--project native` 换成 `--pack "$BB_OUT/0.6.0-server1/Release/linux/BigBikeServer.pck"`，与同版客户端匹配。Linux 导出使用 `tools/build.sh 0.6.0-server1 Release linux`，包含本地目录脚本、服务端和独立资源包。加密演练、端口和回退见[部署说明](../docs/qa/V0.6-03.md)。
+如需搭配已导出的客户端，把上面命令中的 `--project native` 换成 `--pack "$BB_OUT/0.7.0-field1/Release/linux/BigBikeServer.pck"`，与同版客户端匹配。Linux 导出使用 `tools/build.sh 0.7.0-field1 Release linux`，包含本地目录脚本、服务端和独立资源包。加密演练、端口和回退见[部署说明](../docs/qa/V0.6-03.md)。
 
 ## 桌面构建
 
@@ -167,14 +173,14 @@ python3 tools/room_service.py --app "$GODOT" --project native --runtime "$TMPDIR
 
 ```powershell
 $env:GODOT = 'C:\Godot\Godot_v4.5.1-stable_win64.exe'
-./tools/build.ps1 0.6.0-server1 Release windows
+./tools/build.ps1 0.7.0-field1 Release windows
 ```
 
 macOS 终端可从同一份源码生成两个平台的包。
 
 ```sh
 export GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-tools/build.sh 0.6.0-server1 Release both
+tools/build.sh 0.7.0-field1 Release both
 ```
 
 参数顺序为构建号、Debug 或 Release、windows / macos / both。省略目标时构建当前平台。默认写到 builds/构建号/模式/平台/，可用 BB_OUT 替换目录前缀。输出包含 manifest.json 和导出日志。Windows 上导出 Mac 目标使用 ZIP 保留执行权限。Mac 使用本地临时签名，公开发行仍需签名及公证。

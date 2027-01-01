@@ -56,6 +56,8 @@ func run() -> void:
 			"air": check(rig.tuck>0.95,"takeoff")
 			"landing": check(rig.impact>0.9 and bike.frame.position.y < -0.03,"landing")
 		print(state," max bone error ",max_bone," nearest elbow/knee ",closest)
+	check(samples==5415,"static coverage")
+	inspect_blends(frame)
 	check(max_hand<0.00001 and max_foot<0.00001,"contact slip")
 	check(max_bone<0.0001,"unreachable joint")
 	check(closest>0.16,"elbow and knee intersect")
@@ -77,6 +79,35 @@ func run() -> void:
 	print("RIDER samples=",samples," hand_m=",max_hand," foot_m=",max_foot," bone_m=",max_bone)
 	quit(1 if failed else 0)
 
+func inspect_blends(frame: Dictionary) -> void:
+	# Cross zero with a late steering correction. Neither limb gets its own phase.
+	frame.merge({"angle":TAU-0.06,"steer":-0.34,"air":false,"roll":0.0},true)
+	frame.attempt += 1
+	rig.follow_sample(frame,0.1,0.016)
+	frame.angle = 0.06
+	frame.steer = 0.34
+	rig.follow_sample(frame,0.5,0.016)
+	check(absf(angle_difference(rig.phase,0.0))<0.00001 and is_zero_approx(rig.steering),"correct across zero")
+	var old := rig.kit.hands[0].position
+	rig.follow_sample(frame,0.25,0.0)
+	check(rig.kit.hands[0].position==old,"paused contact")
+	for fps in [30,60,144]:
+		frame.attempt += 1
+		var dt := 1.0/float(fps)
+		for i in range(fps*6):
+			var t := i*dt
+			frame.angle = fposmod(t*7.6,TAU)
+			frame.steer = 0.38*sin(t*4.0)
+			frame.roll = 0.68*sin(t*4.0)
+			frame.pitch = 0.1 if t<2.0 else 0.0
+			frame.compression = 0.078 if t>=1.6 and t<2.1 else 0.0
+			frame.air = t>=2.1 and t<2.8
+			var copy := frame.duplicate(true)
+			rig.follow_sample(frame,1.0-exp(-28.0*dt),dt)
+			inspect_pose()
+			check(frame==copy,"correction modified authority sample")
+		print("BLEND fps=",fps," max bone m=",max_bone," clearance m=",closest)
+
 func inspect_pose() -> void:
 	samples += 1
 	var bike := rig.bike
@@ -96,6 +127,8 @@ func inspect_pose() -> void:
 		var hip := kit.hips.position+Vector3.RIGHT*(0.101*s)
 		var elbow := kit.sleeves[i].position
 		var knee := kit.thighs[i].position
+		check(knee.z < lerpf(hip.z,kit.shins[i].position.z,0.5),"inverted knee")
+		check(s*elbow.x > s*shoulder.x,"inverted elbow")
 		closest = minf(closest,knee.distance_to(elbow))
 		max_bone = maxf(max_bone,absf(shoulder.distance_to(elbow)-Rider.UPPER))
 		max_bone = maxf(max_bone,absf(kit.forearms[i].position.distance_to(elbow)-Rider.FORE))

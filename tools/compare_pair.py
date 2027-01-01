@@ -7,7 +7,7 @@ from pathlib import Path
 
 def read(path, is_host, seat, slot=None):
     rows = []
-    with path.open(encoding="utf-8", errors="replace") as log:
+    with path.open(encoding="utf-8-sig", errors="replace") as log:
         for line in log:
             if line.startswith("BB_PAIR "):
                 row = json.loads(line[8:])
@@ -30,6 +30,9 @@ def compare(host, guest):
     for field in ("build", "protocol", "config"):
         if len({r[field] for r in host+guest}) != 1:
             raise ValueError(f"Different {field} in logs")
+    transports = {r.get("transport","unknown") for r in host+guest}
+    if len(transports) != 1:
+        raise ValueError("Different transports in logs")
     # Compare source angles only at identical physics ticks within an attempt.
     # Displayed angles have different buffering and are strictly diagnostic.
     def key(r):
@@ -72,6 +75,7 @@ def compare(host, guest):
             pauses.append(r["at"]-since)
             since = None
     result = {
+        "transport": transports.pop(), "network": [r.get("network","unspecified") for r in last],
         "host_os": host[0]["os"], "guest_os": guest[0]["os"], "host_seat": host[0]["seat"],
         "build": host[0]["build"], "protocol": host[0]["protocol"], "config": host[0]["config"],
         "rtt_p95_ms": [p95([r["rtt"] for r in rows if not r["paused"]]) for rows in (host,guest)],

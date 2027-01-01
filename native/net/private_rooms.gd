@@ -1,5 +1,5 @@
 extends HTTPRequest
-## Local directory only. Neither the room code nor the grant is written to logs.
+## Directory and gameplay share the configured destination. Neither the room code nor the grant is written to logs.
 signal resolved(info: Dictionary, error: String)
 const ERRORS := {
 	"EXPIRED":"房间码不存在或已过期",
@@ -8,7 +8,7 @@ const ERRORS := {
 	"VERSION":"版本、赛道或配置不一致",
 	"BUSY":"房间服务繁忙，请稍后重试"
 }
-const OFFLINE := "本机房间服务不可用，请检查服务进程"
+const OFFLINE := "房间服务不可用，请检查网络、证书与服务"
 var pending := false
 
 func _ready() -> void:
@@ -20,24 +20,43 @@ func _ready() -> void:
 static func valid_code(value: String, size := 8) -> bool:
 	return value.length() == size and value.is_valid_hex_number(false) and not value.begins_with("-") and not value.begins_with("+")
 
-static func trust() -> TLSOptions:
-	var cert := X509Certificate.new()
-	if cert.load(OS.get_environment("BB_ROOM_CA")) != OK:
-		return null
-	return TLSOptions.client(cert,"localhost")
+const LOCAL := "127.0.0.1"
+const INVALID_CONFIG := "私房配置无效，请检查域名、端口与证书"
+var destination := ""
+var tls: TLSOptions
+var expected_code := ""
+
+static func valid_host(host: String) -> bool:
+	# Only a bare ASCII DNS name, never a URL, credentials, port or IP literal.
+	if host.is_empty() or host.length() > 253 or host.get_extension().is_valid_int():
+		return false
+	for label in host.split("."):
+		if label.is_empty() or label.length() > 63 or label.begins_with("-") or label.ends_with("-"):
+			return false
+		for c in label:
+			if c not in "abcdefghijklmnopqrstuvwxyz0123456789-":
+				return false
+	return host == "localhost" or "." in host
 
 func lookup(code: String, protocol: int, build: String, config: String) -> void:
-	var port := OS.get_environment("BB_DIRECTORY_PORT").to_int()
-	if port == 0:
-		port = 27432
-	var url := "http://127.0.0.1:%d/rooms" % port
-	if not OS.get_environment("BB_ROOM_CA").is_empty():
-		var tls := trust()
-		if not tls:
-			resolved.emit({},OFFLINE)
+	var host := OS.get_environment("BB_ROOM_HOST").to_lower()
+	var ca := OS.get_environment("BB_ROOM_CA")
+	var raw_port := OS.get_environment("BB_DIRECTORY_PORT")
+	var port := 27432 if raw_port.is_empty() else raw_port.to_int()
+	if (not host.is_empty() and (ca.is_empty() or not valid_host(host))) \
+			or port < 1024 or port > 65535 or (raw_port and str(port) != raw_port):
+		resolved.emit({},INVALID_CONFIG)
+		return
+	destination = LOCAL if host in ["","localhost"] else host
+	expected_code = code
+	if not ca.is_empty():
+		var cert := X509Certificate.new()
+		if cert.load(ca) != OK:
+			resolved.emit({},INVALID_CONFIG)
 			return
+		tls = TLSOptions.client(cert,"localhost" if host.is_empty() else host)
 		set_tls_options(tls)
-		url = "https://127.0.0.1:%d/rooms" % port
+	var url := "%s://%s:%d/rooms" % ["https" if tls else "http",destination,port]
 	var body := JSON.stringify({"action":"create" if code.is_empty() else "join",
 		"code":code,"protocol":protocol,"build":build,"config":config})
 	pending = true
@@ -56,7 +75,8 @@ func _received(result: int, status: int, _headers: PackedStringArray, body: Pack
 	var info: Dictionary = data.data
 	if info.has("error"):
 		resolved.emit({},ERRORS.get(info.error,OFFLINE))
-	elif not valid_code(str(info.get("code",""))) or not valid_code(str(info.get("grant","")),32) \
+	elif not info.get("code") is String or not info.get("grant") is String \
+			or (expected_code and info.code != expected_code) or not valid_code(info.code) or not valid_code(info.grant,32) \
 			or not info.get("port") is float or info.port < 1024 or info.port > 65535 or info.port != floorf(info.port):
 		resolved.emit({},OFFLINE)
 	else:

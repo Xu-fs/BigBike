@@ -50,6 +50,8 @@ static func command(f: Dictionary, side: int, layout: Layout, held: bool, lead_s
 			pace = Challenges.pace(f)
 			stop = Challenges.brake(f)
 			load_bike = Challenges.crouch(f)
+		if f.trail.route == preload("res://levels/mist_ridge.gd").ID:
+			pace = 3.65 if f.trail.segment==&"boardwalk" else 4.75
 		var push := not stop and pedal(f, side, pace, held)
 		return {"lean":int(lean),"brake":int(stop),"pedal":1000 if push else 0,"crouch":int(load_bike)}
 	var brake: bool = lead_stop and f.gate==layout.gate_count and m > layout.wet_start + 3 and m < layout.wet_end - 1 and not f.wet_stop

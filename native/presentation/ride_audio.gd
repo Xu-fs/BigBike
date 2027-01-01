@@ -10,6 +10,7 @@ var cues := {}
 var gains := {}
 var cue_counts := {}
 var previous := {}
+var silent := false
 var stale := 0.0
 var forest := false
 var weather := 0
@@ -84,16 +85,28 @@ func _gain(id: StringName, player: Node, target: float, pitch: float, dt: float)
 		player.stop()
 
 func _cue(id: StringName) -> void:
+	if silent:
+		return
 	var player: AudioStreamPlayer = cues[id]
 	player.play()
 	cue_counts[id] += 1
 
 func set_levels(ride: float, ambience: float, muted: bool) -> void:
+	silent = muted or ride <= 0.0
+	if silent:
+		for player in cues.values():
+			player.stop()
 	for pair in [[RIDE,ride],[ENVIRONMENT,ambience]]:
 		var bus := AudioServer.get_bus_index(pair[0])
 		if bus >= 0:
 			AudioServer.set_bus_mute(bus,muted or float(pair[1]) <= 0.0)
 			AudioServer.set_bus_volume_db(bus,linear_to_db(maxf(float(pair[1]),0.0001)))
+
+# Keep only monotonic markers, never duplicate the whole route and split history.
+func _remember(frame: Dictionary) -> void:
+	for key in ["attempt","tick","jumps","cp","done"]:
+		previous[key] = frame.get(key,0)
+	stale = 0.0
 
 func _events(frame: Dictionary, active: bool) -> bool:
 	if not active or frame.is_empty():
@@ -106,8 +119,7 @@ func _events(frame: Dictionary, active: bool) -> bool:
 	var attempt := int(frame.get("attempt",0))
 	var tick := int(frame.get("tick",0))
 	if previous.is_empty():
-		previous = frame.duplicate(true)
-		stale = 0.0
+		_remember(frame)
 		return true
 	var old_attempt := int(previous.get("attempt",0))
 	var old_tick := int(previous.get("tick",0))
@@ -126,8 +138,7 @@ func _events(frame: Dictionary, active: bool) -> bool:
 			_cue(&"checkpoint")
 		if bool(frame.get("done",false)) and not bool(previous.get("done",false)):
 			_cue(&"finish")
-	previous = frame.duplicate(true)
-	stale = 0.0
+	_remember(frame)
 	return true
 
 func update_mix(frame: Dictionary, active: bool, focus: Vector3, dt: float) -> void:

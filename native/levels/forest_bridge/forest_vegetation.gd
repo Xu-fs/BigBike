@@ -144,6 +144,7 @@ func _flush() -> void:
 			mm.set_instance_color(i,list[i][1])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
+		node.set_meta(&"plant_kind",kind)
 		node.material_override = wind_material if kind in [&"crown",&"grass"] else material
 		if kind in [&"crown",&"grass"]:
 			mm.custom_aabb = mm.get_aabb().grow(0.65)

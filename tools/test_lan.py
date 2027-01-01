@@ -27,7 +27,7 @@ parser.add_argument('--experience-only', action='store_true', help='Exercise fin
 parser.add_argument('--recovery-only', action='store_true', help='Exercise a real 30 s seat expiry')
 parser.add_argument('--phase-only', action='store_true', help='Stop each lap after the two warm-up strokes')
 parser.add_argument('--phase-trace', type=Path, help='Append paired samples to a JSON Lines file')
-parser.add_argument('--route', choices=('ridge','cut','forest','forest-jump'), help='Ride a test fork or Forest Bridge with paired clients')
+parser.add_argument('--route', choices=('ridge','cut','mist','forest','forest-jump'), help='Ride a test fork or Forest Bridge with paired clients')
 parser.add_argument('--signals-only', action='store_true', help='Exercise two-way requests, acknowledgment and expiry')
 parser.add_argument('--gate-relay', action='store_true', help='Try the optional cooperative gate during --adventure')
 parser.add_argument('--clean-ride', action='store_true', help='Forest timing run without scripted resets or disconnects')
@@ -36,12 +36,19 @@ parser.add_argument('--quiet-ride', action='store_true', help='Turn off both sig
 parser.add_argument('--adventure', action='store_true', help='Reset at all six Forest checkpoints and reconnect twice')
 parser.add_argument('--cycles', type=int, default=10)
 parser.add_argument('--pair-dir', type=Path, help='Keep opt-in, filtered comparison logs for the two riders')
+parser.add_argument('--mixed-quality',action='store_true',help='Mute both visible forest clients, low and high quality')
 parser.add_argument('--capture-dir',type=Path,help='Run visible windows and save paired screenshots here')
 args = parser.parse_args()
+if args.mixed_quality and (not args.capture_dir or args.route not in ('forest','forest-jump')
+                           or args.rooms or args.dedicated or args.profile or args.adventure
+                           or args.signals_only or args.experience_only or args.retry_only):
+    parser.error('--mixed-quality requires --capture-dir and a two-client forest ride')
 if args.profile and (not args.project or args.route != 'forest' or sys.platform == 'win32'):
     parser.error('--profile requires macOS/Linux, --project native --route forest')
 if args.secure and not args.rooms:
     parser.error('--secure requires --rooms')
+if args.rooms and (args.adventure or args.clean_ride):
+    parser.error('--rooms --finish uses its own joint reset and rejoin scenario')
 if args.rooms and (args.dedicated or not args.project or args.route != 'forest'):
     parser.error('--rooms requires --project native --route forest without --dedicated')
 if args.dedicated:
@@ -75,12 +82,17 @@ class Client:
     def __init__(self, folder, name, udp=port):
         self.path = Path(folder) / name
         self.path.mkdir()
+        if args.mixed_quality and name in ('one','two'):
+            quality = 0 if name == 'one' else 2
+            (self.path/'presentation.cfg').write_text(f'[display]\nquality={quality}\n[audio]\nmute=true\n',encoding='utf-8')
         self.n = 0
         cmd = [args.app.resolve(), '--log-file', self.path / 'godot.log']
         if not args.capture_dir or name in ['spare', 'wrong']:
             cmd.append('--headless')
         if args.project:
             cmd.extend(['--path', args.project.resolve()])
+        if args.route == 'mist':
+            cmd.append('res://levels/mist_ridge.tscn')
         if args.route in ('forest', 'forest-jump'):
             cmd.append('res://levels/forest_bridge/forest_bridge.tscn')
         cmd.extend(['--', '--bb-test'])
@@ -559,6 +571,8 @@ def mountain(a, b):
     branch = 'jump' if args.route == 'forest-jump' else 'creek'
     path = (['camp', 'rise', 'bends', 'logs', 'gate', branch, 'summit'] if forest
             else ['approach', args.route, 'runout'])
+    if args.route == 'mist':
+        path = ['lookout','scree','boardwalk','refuge']
     a.send('host')
     a.wait(state=2)
     b.send('join 127.0.0.1')
@@ -601,8 +615,18 @@ def mountain(a, b):
         for player in (a,b):
             player.wait(state=4,attempt=3,cp=1)
             player.send('drive')
+    if args.mixed_quality:
+        for cp in (2,5,6):
+            for player in (a,b):
+                player.wait(timeout=180,cp=cp,silent=True,quality=0 if player is a else 2)
+            for player in (a,b):
+                player.send('capture')
+            for player in (a,b):
+                player.wait()
+                shutil.copyfile(player.path/'ride.png',args.capture_dir/f'cp{cp}-{player.path.name}.png')
+            print('PASS muted low/high presentation at CP',cp)
     for player in (a,b):
-        player.wait(timeout=300 if forest else 35, done=True, settled=1, cp=len(path)-1,
+        player.wait(timeout=300 if forest else (90 if args.route=='mist' else 35), done=True, settled=1, cp=len(path)-1,
                     attempt=attempt, branch=path)
     a.send('finish_again')
     time.sleep(.2)
@@ -963,17 +987,21 @@ def private_rooms(root):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1',0))
         endpoint = listener.getsockname()[1]
+    for key in ('BB_ROOM_HOST','BB_ROOM_CA'):
+        os.environ.pop(key, None)  # QA never contacts the configured field service.
     os.environ['BB_DIRECTORY_PORT'] = str(endpoint)
     command = [sys.executable, Path(__file__).with_name('room_service.py').resolve(),
                '--app',args.app.resolve(),'--project',args.project.resolve(),'--runtime',work,
-               '--port',str(endpoint),'--ttl','16']
+               '--port',str(endpoint),'--ttl','600' if args.finish else '16']
     if args.secure:
         cert, key = Path(root)/'localhost.crt', Path(root)/'localhost.key'
         subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
                         '-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost',
                         '-keyout',key,'-out',cert],check=True,stderr=subprocess.DEVNULL)
         os.environ['BB_ROOM_CA'] = str(cert)
-        command += ['--cert',cert,'--key',key]
+        os.environ['BB_ROOM_HOST'] = 'localhost'
+        first = 28400 if endpoint not in range(28400,28416) else 28500
+        command += ['--cert',cert,'--key',key,'--room-ports',str(first),str(first+15)]
     directory = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
     clients = []
     codes = []
@@ -988,7 +1016,7 @@ def private_rooms(root):
                         raise AssertionError('accepted incorrect localhost identity')
             except ssl.SSLCertVerificationError:
                 print('PASS rejected incorrect directory hostname')
-        for name in ('first','second','third','fourth','spare'):
+        for name in ('one','two','third','fourth','spare'):
             clients.append(Client(root,name))
         a,b,c,d,spare = clients
         spare.send('bad')
@@ -1006,6 +1034,11 @@ def private_rooms(root):
             owner.wait(timeout=15,state=2,slot=0,paired=False)
             codes.append((owner.path/'invite').read_text())
         assert codes[0] != codes[1]
+        if args.secure:
+            ports = {json.loads(path.read_text())['port'] for path in work.glob('forest-*/health.json')
+                     if path not in prior}
+            assert len(ports) == 2 and all(first <= port < first+16 for port in ports), ports
+            print('PASS distinct fixed-range WSS ports')
         for code,peer in zip(codes,(b,d)):
             peer.send('private ' + code)
             peer.wait(state=2,slot=1,paired=True)
@@ -1039,6 +1072,28 @@ def private_rooms(root):
         for p in (a,b):
             p.wait(state=4,attempt=2,paused=False,role=[1,2])
         print('PASS two private rooms: disjoint signals, inputs, pause, resume and slot assignment')
+        if args.finish:
+            for p in (a,b):
+                p.send('drive')
+            for p in (a,b):
+                p.wait(timeout=35,attempt=2,cp=1)
+                p.send('reset')
+            for p in (a,b):
+                p.wait(attempt=3,cp=1,reason='reset',authority=False)
+            d.send('drop')
+            d.wait(state=0)
+            c.wait(paused=True,paired=False)
+            c.wait(timeout=36,state=2,paired=False,paused=False)
+            d.send('retry')
+            d.wait(state=0,notice='原座位已失效，请重新加入并选腿')
+            d.send('private '+codes[1])
+            d.wait(state=2,slot=1,paired=True)
+            print('PASS expired reservation rejected, fresh invitation accepted')
+            ends = [p.wait(timeout=300,attempt=3,done=True,settled=1,cp=6) for p in (a,b)]
+            assert ends[0]['team'] == ends[1]['team'] and ends[0]['experience'] == ends[1]['experience']
+            verify_review(a,b,ends[0]['experience'])
+            print('PASS private full ride after rejoin',ends[0]['experience'])
+            return
         # Both seats remain connected after the invitation expires.
         time.sleep(16)
         for p in (a,b,c,d):

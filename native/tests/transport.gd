@@ -11,6 +11,10 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	for name in ["localhost","play.example.test","one-2.demo"]:
+		check(Room.Directory.valid_host(name),"allowed private host")
+	for name in ["","game:443","a.b@c.d","https://game.test","a.b/x","-a.b","a.b-","x..b","1.2.3.4","a.b#x","x.y?","a.b\n"]:
+		check(not Room.Directory.valid_host(name),"invalid private host")
 	var limits := Room.new()
 	limits.dedicated = true
 	limits.connections.assign([10,20])

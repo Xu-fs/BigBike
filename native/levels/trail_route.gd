@@ -62,3 +62,25 @@ func signature() -> String:
 		rows[item.segment_id] = [item.width, item.shoulder, item.surface, item.reverse, item.rails,
 			item.gap.x, item.gap.y, item.successors, item.curve.bake_interval, points]
 	return Encoding.digest([route_id, first, START, ENTRY, FINISH_MARGIN, rows])
+
+func append_section(id: StringName, surface: int, points: Array) -> void:
+	points = points.duplicate()
+	var section := Segment.new()
+	section.segment_id = id
+	section.surface = surface
+	section.width = 5.0
+	if segments.is_empty():
+		first = id
+	else:
+		var prev: Segment = segments.back()
+		prev.successors.append(id)
+		points.push_front(prev.curve.get_point_position(prev.curve.point_count - 1))
+	section.curve = Curve3D.new()
+	for i in points.size():
+		var p: Vector3 = points[i]
+		var a: Vector3 = points[maxi(0, i - 1)]
+		var b: Vector3 = points[mini(i + 1, points.size() - 1)]
+		var tangent := (b - a).normalized()
+		section.curve.add_point(p, -tangent * p.distance_to(a) / 3.0,
+			tangent * p.distance_to(b) / 3.0)
+	segments.append(section)

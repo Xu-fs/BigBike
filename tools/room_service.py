@@ -22,8 +22,21 @@ class Refused(Exception):
     """Only fixed, non-sensitive error codes cross the local API."""
 
 
+def select_port(ports, kind):
+    for port in ports:
+        with socket.socket(socket.AF_INET, kind) as sock:
+            try:
+                sock.bind(('127.0.0.1', port))
+            except OSError:
+                continue
+            return sock.getsockname()[1]
+    raise Refused('BUSY')
+
+
 class Forest:
     def __init__(self, service):
+        kind = socket.SOCK_STREAM if service.cert else socket.SOCK_DGRAM
+        self.port = select_port(service.ports, kind)
         self.path = Path(tempfile.mkdtemp(prefix='forest-', dir=service.root))
         self.expires = time.monotonic() + service.ttl
         self.empty_since = time.monotonic()
@@ -31,10 +44,6 @@ class Forest:
         self.lease = self.path/'lease'
         self.lease.touch()
         self.renew = time.monotonic() + 1
-        kind = socket.SOCK_STREAM if service.cert else socket.SOCK_DGRAM
-        with socket.socket(socket.AF_INET, kind) as sock:
-            sock.bind(('127.0.0.1', 0))
-            self.port = sock.getsockname()[1]
         self.process = subprocess.Popen(
             [*service.command, '--log-file', self.path/'server.log'], cwd=self.path,
             env=dict(os.environ, BB_SERVER_DIR=str(self.path), BB_SERVER_PORT=str(self.port),
@@ -110,7 +119,8 @@ class Forest:
 
 
 class Directory(HTTPServer):
-    def __init__(self, port, root, command, ttl=600, capacity=4, cert='', key=''):
+    def __init__(self, port, root, command, ttl=600, capacity=4, cert='', key='', ports=(0,)):
+        self.ports = ports
         self.cert, self.key = cert, key
         self.root, self.command = root, command
         self.ttl, self.capacity = ttl, capacity
@@ -226,6 +236,8 @@ if __name__ == '__main__':
     source.add_argument('--pack', type=Path)
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--port', type=int, default=27432)
+    parser.add_argument('--room-ports', nargs=2, type=int, metavar=('FIRST','LAST'),
+                        help='Inclusive loopback WSS port range for a trusted TCP gateway')
     parser.add_argument('--cert', type=Path)
     parser.add_argument('--key', type=Path)
     parser.add_argument('--ttl', type=int, default=600)
@@ -234,6 +246,12 @@ if __name__ == '__main__':
         parser.error('Expected a 5–3600 second lifetime and unprivileged port')
     if bool(options.cert) != bool(options.key):
         parser.error('Pass both --cert and --key for HTTPS and WSS')
+    ports = (0,)
+    if options.room_ports:
+        first, last = options.room_ports
+        if not options.cert or not 1024 <= first <= last <= 65535 or last-first >= 64 or first <= options.port <= last:
+            parser.error('Use 1–64 unprivileged room ports separate from the directory, with TLS')
+        ports = range(first, last+1)
     command = [options.app.resolve(strict=True), '--headless']
     if options.project:
         command += ['--path', options.project.resolve(strict=True), 'res://server/forest_server.tscn']
@@ -241,7 +259,7 @@ if __name__ == '__main__':
         command += ['--main-pack',options.pack.resolve(strict=True)]
     root = options.runtime.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
-    directory = Directory(options.port, root, command, options.ttl,
+    directory = Directory(options.port, root, command, options.ttl, ports=ports,
                           cert=str(options.cert.resolve(strict=True)) if options.cert else '',
                           key=str(options.key.resolve(strict=True)) if options.key else '')
     for sig in (signal.SIGTERM, signal.SIGINT):

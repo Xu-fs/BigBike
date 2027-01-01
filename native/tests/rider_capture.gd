@@ -46,6 +46,14 @@ func run() -> void:
 	floor_mesh.material_override = floor_mat
 	floor_mesh.scale = Vector3(200,1,200)
 	root.add_child(floor_mesh)
+	if "--contacts" in OS.get_cmdline_user_args():
+		for deg in [359,0,1,45,90,135,180,225,270,315]:
+			var sample := {"attempt":1,"angle":deg_to_rad(deg),"steer":0.0}
+			rig.follow_sample(sample,1.0,1.0/60)
+			await snap("side-%03d"%deg,Vector3(4.4,0.24,0))
+			await snap("rear-%03d"%deg,Vector3(-0.72,0.41,4.3))
+		quit()
+		return
 	if "--motion" in OS.get_cmdline_user_args():
 		await motion()
 		quit()

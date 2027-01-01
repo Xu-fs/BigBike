@@ -15,6 +15,7 @@ var directory: Directory
 var admissions := ""
 var room_code := ""
 var admission := ""
+var room_tls: TLSOptions
 var original_port := 0
 var dedicated := false
 var connections: Array[int] = [0,0]
@@ -162,7 +163,7 @@ func private_room(code := "") -> void:
 	retry_address = ""
 	host_retry = false
 	state = State.CONNECTING
-	notice = "正在联系本机房间服务"
+	notice = "正在联系房间服务"
 	started = Time.get_ticks_msec()
 	directory = Directory.new()
 	add_child(directory)
@@ -173,6 +174,8 @@ func private_room(code := "") -> void:
 func _resolved(info: Dictionary, error: String) -> void:
 	if state != State.CONNECTING:
 		return
+	var destination := directory.destination
+	room_tls = directory.tls
 	directory.queue_free()
 	directory = null
 	if error:
@@ -183,7 +186,7 @@ func _resolved(info: Dictionary, error: String) -> void:
 	room_code = info.code
 	admission = info.grant
 	state = State.HOME
-	join("127.0.0.1",true)
+	join(destination,true)
 
 func _clear_private() -> void:
 	if directory:
@@ -195,6 +198,7 @@ func _clear_private() -> void:
 		resume_key = ""
 		retry_address = ""
 	room_code = ""
+	room_tls = null
 	admission = ""
 
 func _pending(id: int) -> void:
@@ -422,17 +426,19 @@ func join(address: String, private_retry := false) -> void:
 		return
 	if not private_retry:
 		_clear_private()
-	if not address.is_valid_ip_address() or ":" in address or address in ["0.0.0.0", "255.255.255.255"]:
+	elif room_code.is_empty() or (not room_tls and address != Directory.LOCAL) or (retry_address and address != retry_address):
+		leave(Directory.INVALID_CONFIG)
+		return
+	if not private_retry and (not address.is_valid_ip_address() or ":" in address or address in ["0.0.0.0", "255.255.255.255"]):
 		retry_address = ""
 		host_retry = false
 		leave("请输入房主的 IPv4 地址，例如 192.168.1.8。")
 		return
 	_begin(false, address)
-	if private_retry and not OS.get_environment("BB_ROOM_CA").is_empty():
-		var tls := Directory.trust()
+	if private_retry and room_tls:
 		var socket := WebSocketMultiplayerPeer.new()
-		if not tls or socket.create_client("wss://127.0.0.1:%d" % port,tls) != OK:
-			leave("无法与本机房间建立加密连接")
+		if socket.create_client("wss://%s:%d" % [address,port],room_tls) != OK:
+			leave("无法与私房建立加密连接")
 			return
 		multiplayer.multiplayer_peer = socket
 	else:

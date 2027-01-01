@@ -16,9 +16,9 @@ static func summary(frame: Dictionary) -> Dictionary:
 static func save(frame: Dictionary) -> void:
 	if frame.is_empty():
 		return
-	var path := "user://progress.json"
-	if "--bb-test" in OS.get_cmdline_user_args():
-		path = OS.get_environment("BB_QA_DIR").path_join("progress.json")
+	var path := preload("res://ride/profile_path.gd").file("progress.json")
+	if path.is_empty():
+		return
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(summary(frame)))

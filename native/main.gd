@@ -3,6 +3,8 @@ extends Node3D
 @onready var camera: Camera3D = $Camera
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 @export var forest_bridge := false
+@export var mist_ridge := false
+const Catalog = preload("res://levels/catalog.gd")
 const Room = preload("res://session.gd")
 const Layout = preload("res://levels/park_layout.gd")
 @export var layout: Layout
@@ -24,15 +26,15 @@ func _enter_tree() -> void:
 	if layout == null or not layout.validate():
 		push_error("Invalid BigBike course layout, using Pine Ridge")
 		layout = load(Room.Park.DEFAULT_PATH)
-	if forest_bridge:
-		var adventure := Forest.build()
+	if forest_bridge or mist_ridge:
+		var adventure := Catalog.build(Catalog.SECOND if mist_ridge else Catalog.START)
 		assert(adventure.validate())
 		layout = layout.duplicate()
-		layout.title = Forest.TITLE
+		layout.title = Catalog.Ridge.TITLE if mist_ridge else Forest.TITLE
 		$Session.route = adventure
 		$Trail.route = adventure
 	for arg in OS.get_cmdline_user_args():
-		if not forest_bridge and arg in ["--bb-route=ridge","--bb-route=cut"]:
+		if not forest_bridge and not mist_ridge and arg in ["--bb-route=ridge","--bb-route=cut"]:
 			var shortcut: bool = arg == "--bb-route=cut"
 			var trial := preload("res://levels/fork_trial.gd").build(shortcut)
 			if trial.validate():
@@ -48,12 +50,15 @@ func _ready() -> void:
 	var hud := preload("res://hud.gd").new()
 	hud.name = "HUD"
 	add_child(hud)
+	local_input.load_keys()
 	hud.setup(room)
+	local_input.remapped.connect(hud.refresh)
 	# Client presentation consumes existing snapshots. Skip audio/particles on headless servers/tests.
 	if DisplayServer.get_name() != "headless":
 		presentation = preload("res://presentation/ride_presentation.gd").new()
 		presentation.name = "RidePresentation"
 		add_child(presentation)
+		presentation.shake_changed.connect(func(enabled: bool): chase.shake = enabled)
 		presentation.setup($Trail,forest_bridge)
 	room.changed.connect(_on_state)
 	Input.joy_connection_changed.connect(_on_pad_changed)
@@ -96,7 +101,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			room.pause_practice()
 			return
 		if event.keycode == KEY_C:
-			chase.shake = not chase.shake
+			if presentation:
+				presentation.set_shake(not chase.shake)
+			else:
+				chase.shake = not chase.shake
 		if event.keycode == KEY_B and room.server and room.state == Room.State.LOBBY:
 			room.act("assist", (room.assist+1)%3)
 		if event.keycode == KEY_H:
@@ -201,8 +209,7 @@ func _process(delta: float) -> void:
 	$Rider.rotation.x = lerpf($Rider.rotation.x,frame.pitch,weight)
 	$Rider.rotation.y = lerp_angle($Rider.rotation.y, frame.heading, weight)
 	$Rider.rotation.z = lerpf($Rider.rotation.z, frame.roll, weight)
-	var phase: float = frame.angle if weight==1.0 else lerp_angle($Rider.phase,frame.angle,weight)
-	$Rider.pose(phase,frame,0.0 if room.paused else delta)
+	$Rider.follow_sample(frame,weight,0.0 if room.paused else delta)
 	for i in 2:
 		$Trail.show_contact(i,frame.points[i],debug_contacts and frame.loads[i]>0)
 	chase.follow(camera, $Rider, frame, delta, yaw, elevation, distance)

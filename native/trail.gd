@@ -62,6 +62,13 @@ func _ready() -> void:
 		# Slowly updated cloud offset; avoid regenerating the cubemap every frame.
 		env.sky.radiance_size = Sky.RADIANCE_SIZE_64
 		env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	elif route and route.route_id == preload("res://levels/mist_ridge.gd").ID:
+		env.fog_density = 0.019
+		env.fog_light_color = Color("92b7c2")
+		sun.light_color = Color("ffecce")
+		box(Vector3(0,-5,-74),Vector3(200,0.2,245),Color("335e59"))
+		box(Vector3(0,-3.9,-87),Vector3(150,0.12,54),Color("488692"))
+		_ridge_markers()
 	else:
 		box(Vector3(0,-5,-48), Vector3(190,0.2,225), Color("608e53"))
 	add_child(beacon)
@@ -188,6 +195,43 @@ func show_gate(index: int) -> void:
 	if beacon.visible:
 		beacon.position = layout.gate(index)
 		beacon.rotation.y = (1 if index < layout.gates_per_loop else -1)*(index+1)*TAU/layout.gates_per_loop
+
+func _ridge_markers() -> void:
+	# Timber supports, reflective caps, and joints are visual only.
+	for section in route.segments:
+		var wet := section.surface==2
+		for step in range(0,floori(section.length_m()),4):
+			var p := section.sample(step)
+			for side in [-1,1]:
+				var base: Vector3 = p.center+p.right*(section.width*0.5+0.35)*side
+				var colour := Color("ffb43b") if wet else Color("a6f3d6")
+				if section.rails:
+					box(base+Vector3.UP*0.89,Vector3(0.18,0.09,0.18),colour)
+				rod(base-Vector3.UP*5.5,base,0.13,Color("493935"))
+			var beam := box(p.center-Vector3.UP*0.19,Vector3(section.width+1.0,0.35,0.35),Color("634a39"))
+			beam.basis = Basis.looking_at(p.forward,p.up)
+		if wet:
+			var slats := MultiMesh.new()
+			slats.transform_format = MultiMesh.TRANSFORM_3D
+			slats.mesh = BoxMesh.new()
+			slats.instance_count = floori(section.length_m()/0.34)
+			for i in slats.instance_count:
+				var plank := section.sample(i*0.34)
+				var axes := Basis.looking_at(plank.forward,plank.up)
+				slats.set_instance_transform(i,Transform3D(axes.scaled_local(Vector3(section.width,0.005,0.024)),plank.center+plank.up*0.009))
+			var seams := MultiMeshInstance3D.new()
+			seams.multimesh = slats
+			var stain := StandardMaterial3D.new()
+			stain.albedo_color = Color("30241f")
+			seams.material_override = stain
+			seams.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(seams)
+	# A roof above the finish gantry separates the refuge from intermediate gates.
+	for side in [-1,1]:
+		box(Vector3(side*3,0,-142),Vector3(0.33,7.4,0.33),Color("624330"))
+		var roof := box(Vector3(side*1.68,4.12,-142),Vector3(3.75,0.18,4.7),Color("ae4424"))
+		roof.rotation.z = -side*0.31
+	box(Vector3(0,3.4,-142),Vector3(6.4,0.25,0.18),Color("ffb43b"))
 
 func _build_route(rng: RandomNumberGenerator, adventure: bool) -> void:
 	for i in 2:

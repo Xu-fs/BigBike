@@ -1,7 +1,69 @@
 extends RefCounted
 ## Merge held sources before emitting actions. Disconnecting a pad must not release
 ## a keyboard key (or another controller) that is still physically held.
+const DEFAULTS := {"pedal":KEY_SPACE,"brake":KEY_S,"crouch":KEY_W,"left":KEY_A,"right":KEY_D,"reset":KEY_R}
+const LABELS := {"pedal":"踩踏","brake":"刹车","crouch":"下压","left":"左脚压弯","right":"右脚压弯","reset":"共同复位"}
+var keys := DEFAULTS.duplicate()
+var path := preload("res://ride/profile_path.gd").file("keyboard.cfg")
+var pattern := RegEx.create_from_string("空格|(?<![A-Za-z])[ASWDR](?![A-Za-z])")
+var replacements := {}
+signal remapped
 var _held := {"pedal":{}, "brake":{}, "crouch":{}, "lean":{}}
+
+func load_keys() -> void:
+	var cfg := ConfigFile.new()
+	if path.is_empty() or cfg.load(path)!=OK:
+		return
+	var candidate := {}
+	for action in DEFAULTS:
+		var code = cfg.get_value("keys",action)
+		if not code is int or not allowed(code) or code in candidate.values():
+			return
+		candidate[action] = code
+	_install(candidate)
+
+static func allowed(code: int) -> bool:
+	return code == KEY_SPACE or (code>=KEY_A and code<=KEY_Z and code not in [KEY_B,KEY_C,KEY_H,KEY_M,KEY_Q,KEY_T])
+
+static func caption(code: int) -> String:
+	return "空格" if code==KEY_SPACE else OS.get_keycode_string(code)
+
+func _install(candidate: Dictionary) -> void:
+	keys = candidate.duplicate()
+	replacements.clear()
+	for action in DEFAULTS:
+		if keys[action]!=DEFAULTS[action]:
+			replacements[caption(DEFAULTS[action])] = caption(keys[action])
+	remapped.emit()
+
+func hint(message: String) -> String:
+	if replacements.is_empty():
+		return message
+	var result := ""
+	var start := 0
+	for hit in pattern.search_all(message):
+		result += message.substr(start,hit.get_start()-start) + str(replacements.get(hit.get_string(),hit.get_string()))
+		start = hit.get_end()
+	return result+message.substr(start)
+
+func bind_key(action: String, code: int) -> String:
+	if not DEFAULTS.has(action) or not allowed(code):
+		return "请选择未保留的字母或空格"
+	var owner = keys.find_key(code)
+	if owner!=null and owner!=action:
+		return "已用于"+str(LABELS[owner])
+	var candidate := keys.duplicate()
+	candidate[action] = code
+	return save_keys(candidate)
+
+func save_keys(candidate: Dictionary) -> String:
+	var cfg := ConfigFile.new()
+	for action in DEFAULTS:
+		cfg.set_value("keys",action,candidate[action])
+	if path.is_empty() or cfg.save(path)!=OK:
+		return "无法保存，请检查目录权限"
+	_install(candidate)
+	return ""
 
 func clear() -> void:
 	for sources: Dictionary in _held.values():
@@ -27,16 +89,13 @@ func disconnect_pad(id: int, deliver: Callable) -> void:
 func input(event: InputEvent, seat: int, deliver: Callable) -> void:
 	if event is InputEventKey and not event.echo:
 		var value := int(event.pressed)
-		var lean_key := KEY_A if seat == 1 else KEY_D
-		if event.keycode == lean_key:
-			_update_source("lean", "key", value, deliver)
-		match event.keycode:
-			KEY_SPACE: _update_source("pedal", "key", value * 1000, deliver)
-			KEY_S: _update_source("brake", "key", value, deliver)
-			KEY_W: _update_source("crouch", "key", value, deliver)
-			KEY_R:
-				if event.pressed:
-					deliver.call("reset", 1)
+		var action = keys.find_key(event.keycode)
+		if action == ("left" if seat == 1 else "right"):
+			_update_source("lean","key",value,deliver)
+		elif action in ["pedal","brake","crouch"]:
+			_update_source(action,"key",value*1000 if action=="pedal" else value,deliver)
+		elif action=="reset" and event.pressed:
+			deliver.call("reset",1)
 	elif event is InputEventJoypadButton:
 		var source := "%d/button" % event.device
 		var lean_button := JOY_BUTTON_DPAD_LEFT if seat == 1 else JOY_BUTTON_DPAD_RIGHT

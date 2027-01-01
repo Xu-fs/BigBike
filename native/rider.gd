@@ -12,6 +12,7 @@ var bike := Bike.new()
 var kit := Kit.new()
 var cyclist := Node3D.new()
 var phase := 0.44
+var steering := 0.0
 var stand := 0.0
 var tuck := 0.0
 var press := 0.0
@@ -28,7 +29,19 @@ func _ready() -> void:
 	kit.build(cyclist)
 	pose(phase)
 
+# Filter the contact targets once before solving both sides. New attempts
+# snap to their own pose, never through the last turn of a previous attempt.
+func follow_sample(frame: Dictionary, weight: float, dt: float) -> void:
+	if _attempt != frame.attempt or weight >= 1.0:
+		pose(frame.angle,frame,dt)
+	elif dt > 0.0:
+		_solve(lerp_angle(phase,frame.angle,weight),lerpf(steering,frame.steer,weight),frame,dt)
+
 func pose(angle: float, frame: Dictionary = {}, dt := 0.0) -> void:
+	_solve(angle,frame.get("steer",0.0),frame,dt)
+
+func _solve(angle: float, steer: float, frame: Dictionary, dt: float) -> void:
+	steering = steer
 	phase = angle
 	var attempt := int(frame.get("attempt",-1))
 	var reset := frame.is_empty() or _attempt != attempt
@@ -61,7 +74,7 @@ func pose(angle: float, frame: Dictionary = {}, dt := 0.0) -> void:
 	lean = lerpf(lean,clampf(frame.get("roll",0.0),-0.72,0.72),blend)
 	var bump := clampf((load_sum-805)*0.000022,0.0,0.023)
 	_sag = lerpf(_sag,clampf(compression+0.063*impact+bump,0,0.095),fast)
-	bike.update(phase,frame.get("steer",0.0),frame.get("spin",0.0),_sag,maxf(tuck,maxf(impact,press)))
+	bike.update(phase,steering,frame.get("spin",0.0),_sag,maxf(tuck,maxf(impact,press)))
 	_body()
 
 func _body() -> void:

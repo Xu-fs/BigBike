@@ -4,6 +4,12 @@ const Room = preload("res://session.gd")
 var room: Room
 var next_ms := 0
 var previous := []
+var network := "unspecified"
+
+func _ready() -> void:
+	var kind := OS.get_environment("BB_FIELD_NETWORK")
+	if "--bb-field" in OS.get_cmdline_user_args() and kind in ["mobile","wired","wifi","lan"]:
+		network = kind
 
 func _process(_delta: float) -> void:
 	if room.practice or room.attempt == 0 or room.sample.is_empty():
@@ -19,7 +25,7 @@ func _process(_delta: float) -> void:
 	print("BB_PAIR ", JSON.stringify({
 		"build": Room.Info.BUILD, "protocol": room.protocol, "config": room.room_config,
 		"os": OS.get_name(), "host": room.server, "seat": room.seats[room.local_index()],
-		"slot":room.local_index(), "trial":room.run.trial, "route":f.get("trail",{}).get("route",""),
+		"network":network, "transport":"wss" if room.room_tls else "enet", "slot":room.local_index(), "trial":room.run.trial, "route":f.get("trail",{}).get("route",""),
 		"elapsed":int(f.experience[0]), "branch":f.get("trail",{}).get("path",[]),
 		"at": room.host_time(), "tick": f.tick, "attempt": f.attempt, "paused": room.paused,
 		"rtt": snappedf(room.clock.rtt,0.1), "phase": get_parent().get_node("Rider").phase,

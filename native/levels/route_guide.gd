@@ -1,6 +1,7 @@
 extends RefCounted
 ## Presentation only. A guide never advances checkpoints or mutates the snapshot.
 const Challenges = preload("res://levels/forest_bridge/forest_challenges.gd")
+const Ridge = preload("res://levels/mist_ridge.gd")
 const Forest = preload("res://levels/forest_bridge/forest_route.gd")
 const Layout = preload("res://levels/park_layout.gd")
 
@@ -23,6 +24,8 @@ static func section(layout: Layout, gate: int, m: float, wet_stop: bool) -> Stri
 	return "冲向终点"
 
 static func trail_hint(f: Dictionary) -> String:
+	if f.trail.route == Ridge.ID:
+		return "雾岭栈道 · 已抵达" if f.done else Ridge.HINTS.get(f.trail.segment,"雾岭栈道")
 	if f.trail.route == Forest.ID:
 		return "林间桥 · 抵达营地" if f.done else Challenges.caption(f)
 	if f.done:

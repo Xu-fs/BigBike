@@ -14,6 +14,8 @@ def run(folder, name, fps=60):
     log = folder / f'{name}{fps}.log'
     cmd = [GODOT, '--path', ROOT / 'native', '--log-file', log,
            '--fixed-fps', str(fps), '--quit-after', '80000', '--script', f'res://tests/{name}.gd']
+    if name in ('desktop_options','level_catalog'):
+        cmd += ['--', '--bb-field']
     if name == 'rejoin':
         cmd += ['--', '--bb-test']
     if name == 'rates' and os.environ.get('BB_DRAW') == '1':
@@ -27,6 +29,7 @@ def run(folder, name, fps=60):
         raise RuntimeError(data[-2400:])
     markers = {
         'relay': 'relay checks finished',
+        'desktop_options': 'desktop options checks finished',
         'desktop_input': 'desktop input checks finished',
         'turn_guide': 'guide checks finished',
         'ride_config': 'ride config checks finished',
@@ -42,7 +45,9 @@ def run(folder, name, fps=60):
         'forest_environment': 'forest environment checks finished',
         'forest_gameplay': 'forest gameplay checks finished',
         'ride_experience': 'ride experience checks finished',
-        'rider_rig': 'RIDER samples=5415 ',
+        'level_catalog': 'level catalog checks finished',
+        'rider_asset': 'GLB meshes=34 materials=8 embedded=true',
+        'rider_rig': 'RIDER samples=6819 ',
         'ride_presentation': 'ride presentation checks finished',
     }
     if name in markers and markers[name] not in data:
@@ -103,7 +108,7 @@ if __name__ == '__main__':
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
                      'course_modules', 'ride_config', 'rejoin', 'relay', 'practice', 'practice_records',
-                     'desktop_input', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles', 'fork_balance', 'forest_environment', 'forest_gameplay', 'ride_experience',
-                     'rider_rig', 'ride_presentation'):
+                     'desktop_input', 'desktop_options', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles', 'fork_balance', 'forest_environment', 'forest_gameplay', 'ride_experience',
+                     'level_catalog', 'rider_asset', 'rider_rig', 'ride_presentation'):
             run(Path(work), test)
         compare(Path(work))

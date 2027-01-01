@@ -3,16 +3,11 @@ extends RefCounted
 const Layout = preload("res://levels/park_layout.gd")
 const Drill = preload("res://ride/practice_drill.gd")
 const FILENAME := "practice-v1.json"
-var path := "user://" + FILENAME
+var path := preload("res://ride/profile_path.gd").file(FILENAME)
 var error := ""
 var previous_best := 0
 var _rows := {}
 var _course := ""
-
-func _init() -> void:
-	if "--bb-test" in OS.get_cmdline_user_args():
-		var folder := OS.get_environment("BB_QA_DIR")
-		path = folder.path_join(FILENAME) if folder.is_absolute_path() else ""
 
 func open(course: Layout, revision: String = "") -> void:
 	# In-memory edits to the same .tres can change the difficulty.
