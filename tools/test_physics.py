@@ -22,12 +22,22 @@ def run(folder, name, fps=60):
         cmd += ['--disable-vsync', '--resolution', '480x270']
     else:
         cmd.insert(1, '--headless')
-    result = subprocess.run(cmd, env=dict(os.environ, BB_QA_DIR=str(folder.resolve()), BB_CSV=str(folder / 'contact.csv')),
+    qa = tempfile.mkdtemp(prefix=f'{name}{fps}-', dir=folder.resolve())
+    result = subprocess.run(cmd, env=dict(os.environ, BB_QA_DIR=qa, BB_CSV=str(folder / 'contact.csv')),
                             stdout=subprocess.DEVNULL, timeout=120)
     data = log.read_text(encoding='utf-8', errors='replace')
     if result.returncode or 'ERROR:' in data or 'FAIL ' in data:
         raise RuntimeError(data[-2400:])
     markers = {
+        'b_identity': 'PASS b_identity',
+        'b_inputs': 'PASS b_inputs',
+        'b_history': 'PASS b_history',
+        'b_sync': 'PASS b_sync',
+        'b_lifecycle': 'PASS b_lifecycle',
+        'b_receiver': 'PASS b_receiver',
+        'b_profile': 'PASS b_profile',
+        'b_storage': 'PASS b_storage',
+        'b_retention': 'PASS b_retention',
         'relay': 'relay checks finished',
         'desktop_options': 'desktop options checks finished',
         'desktop_input': 'desktop input checks finished',
@@ -73,7 +83,17 @@ def run(folder, name, fps=60):
         print('PASS', name)
         if name in ('turn', 'brake', 'recovery', 'comfort', 'clock_sync', 'transport', 'feedback', 'network', 'practice', 'ride_config'):
             print(data.strip())
+    if name == 'b_history':
+        traces = [json.loads(line[8:]) for line in data.splitlines() if line.startswith('B_TRACE ')]
+        assert len(traces) == 1 and traces[0]['samples'] == 300 and traces[0]['events'], traces
+        return traces[0]
     return [json.loads(line[5:]) for line in data.splitlines() if line.startswith('RATE ')]
+
+
+def compare_history(folder):
+    traces = [run(folder, 'b_history', fps) for fps in (30, 60, 144)]
+    assert traces[0] == traces[1] == traces[2], traces
+    print('PASS b_history 30/60/144 FPS', traces[0])
 
 
 def compare(folder):
@@ -107,8 +127,9 @@ if __name__ == '__main__':
                         '--log-file', Path(work) / 'import.log'], check=True, timeout=120)
         for test in ('bench', 'drive', 'replay', 'window', 'turn', 'brake', 'recovery',
                      'comfort', 'clock_sync', 'transport', 'feedback', 'network',
-                     'course_modules', 'ride_config', 'rejoin', 'relay', 'practice', 'practice_records',
+                     'course_modules', 'ride_config', 'rejoin', 'relay', 'b_identity', 'b_inputs', 'b_receiver', 'b_sync', 'b_profile', 'b_storage', 'b_retention', 'b_lifecycle', 'practice', 'practice_records',
                      'desktop_input', 'desktop_options', 'turn_guide', 'guide_latency', 'trail_segments', 'trail_road', 'branches', 'trail_ride', 'forest_bridge', 'forest_obstacles', 'fork_balance', 'forest_environment', 'forest_gameplay', 'ride_experience',
                      'level_catalog', 'rider_asset', 'rider_rig', 'ride_presentation'):
             run(Path(work), test)
+        compare_history(Path(work))
         compare(Path(work))

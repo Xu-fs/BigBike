@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import shutil
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import time
 
+import compare_pair
 from phase_probe import check_phase
 
 parser = argparse.ArgumentParser()
@@ -21,6 +23,7 @@ parser.add_argument('--profile', action='store_true', help='Sample at most two E
 parser.add_argument('--rooms', action='store_true', help='Check two private forest rooms on loopback')
 parser.add_argument('--dedicated', action='store_true', help='Run a separate headless forest server and two remote clients')
 parser.add_argument('--mailbox-only', action='store_true', help='Check that an empty command cannot consume a sequence number')
+parser.add_argument('--foundation-only', action='store_true', help='Check ride statistics across packet loss, rejoin and replay')
 parser.add_argument('--finish', action='store_true', help='Ride the full park with each host, including a fall and reset')
 parser.add_argument('--retry-only', action='store_true', help='Vote, fail and replay the forest fork')
 parser.add_argument('--experience-only', action='store_true', help='Exercise finish records and cooperative replay with a QA-only terminal fixture')
@@ -78,6 +81,30 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
     port = s.getsockname()[1]
 
 
+def save_pairs(log):
+    # A terminal save callback can follow the next opening. Route it by its
+    # own ID. Only copy opt-in records, never the engine log or mailbox state.
+    runs = {}
+    for line in log.splitlines():
+        if line.startswith('BB_RUN '):
+            current = line[7:]
+            assert re.fullmatch('[a-f0-9]{32}', current) and current not in runs, current
+            runs[current] = [line]
+        elif line.startswith('BB_PAIR '):
+            runs[current].append(line)
+        elif line.startswith('BB_FOUNDATION '):
+            runs[json.loads(line.split(maxsplit=1)[1])['run_id']].append(line)
+    for run_id, lines in runs.items():
+        sample = next((json.loads(line[8:]) for line in lines if line.startswith('BB_PAIR ')), None)
+        if sample is None:
+            continue
+        folder = args.pair_dir / run_id
+        folder.mkdir(exist_ok=True)
+        path = folder / ('host.log' if sample['slot'] == 0 else 'guest.log')
+        with path.open('x', encoding='utf-8') as stream:
+            stream.write('\n'.join(lines) + '\n')
+
+
 class Client:
     def __init__(self, folder, name, udp=port):
         self.path = Path(folder) / name
@@ -106,7 +133,11 @@ class Client:
             cmd.append('--bb-observe')
         self.p = subprocess.Popen(cmd, cwd=self.path, env=dict(os.environ, BB_QA_DIR=str(self.path),
                                   BB_QA_PORT=str(udp)), stdout=subprocess.DEVNULL)
-        self.wait(timeout=30,state=0)
+        try:
+            self.wait(timeout=30,state=0)
+        except Exception:
+            self.close()
+            raise
 
     def send(self, message):
         tmp = self.path / 'tmp'
@@ -145,13 +176,91 @@ class Client:
                 self.p.wait()
         log = (self.path/'godot.log').read_text(encoding='utf-8',errors='replace')
         if args.pair_dir and self.path.name in ('one','two'):
+            save_pairs(log)
+            # Preserve the field-tool format as well as the per-run archive evidence.
             output = args.pair_dir / (self.path.name + '.log')
-            lines = [line for line in log.splitlines() if line.startswith('BB_PAIR ')]
-            output.write_text('\n'.join(lines)+'\n', encoding='utf-8')
+            with output.open('x', encoding='utf-8') as stream:
+                for line in log.splitlines():
+                    if line.startswith('BB_PAIR '):
+                        print(line, file=stream)
         if 'ERROR:' in log or 'above the MTU' in log or self.p.returncode:
             print(log[-2200:])
             return False
         return True
+
+
+finished = {}
+
+
+def saved_archive(player, run_id, host, settlements):
+    state = player.wait(run_id=run_id, ride_status='finished', done=True, settled=settlements)
+    revision = state['profile_revision']
+    state = player.wait(run_id=run_id, ride_status='finished', profile_revision=revision,
+                        saved_revision=revision, settled=settlements)
+    root = player.path / 'ride-foundation'
+    history = root / 'ride-history'
+    profile = json.loads((root / 'player-profile.json').read_text(encoding='utf-8'))
+    index = json.loads((history / 'index.json').read_text(encoding='utf-8'))['runs']
+    row = index[run_id]
+    summary = row['summary']
+    cursor = profile['cursor']
+    assert cursor['run_id'] == profile['last_closed'] == row['run_id'] == run_id
+    assert cursor['status'] == summary['status'] == 'finished'
+    assert cursor['seq'] == state['confirmed_seq'] == summary['seq']
+    assert row['revision'] == profile['revision'] == revision and row['profile'] == profile['checksum']
+    assert all(summary[k] == state['ride'][k] for k in compare_pair.TEAM)
+    leg = cursor['local_leg']
+    assert state['slot'] == int(not host)
+    assert leg == row['local_leg'] == state['role'][0 if host else 1] - 1
+    totals, base = profile['totals'], state['initial_totals']
+    personal = {k: totals[k] - base[k] for k in ('ticks','mm','valid','rescues')}
+    assert all(cursor[k] == value for k, value in personal.items())
+    assert totals['best'] == max(base['best'], summary['best'])
+    events, track = [], []
+    for name in row['blocks']:
+        items = json.loads((history / run_id / name).read_text(encoding='utf-8'))
+        assert all(item['run_id'] == run_id for item in items)
+        (events if name.startswith('events-') else track).extend(items)
+    assert [e['seq'] for e in events] == list(range(1, int(summary['seq']) + 1))
+    assert sum(e['kind'] == 'finish' for e in events) == 1
+    ticks = [int(point['tick']) for point in track]
+    for gap in row['gaps']:
+        assert gap['track'], gap
+        ticks.extend(range(int(gap['first']), int(gap['last']) + 1, 12))
+    assert sorted(ticks) == list(range(12, int(summary['tick']) + 1, 12)), (run_id, row['gaps'])
+    evidence = {k: summary[k] for k in compare_pair.TEAM}
+    evidence.update(host=host and not (args.dedicated or args.rooms), seat=leg+1, revision=revision, config=summary['meta']['config'],
+                    personal=personal, finishes=totals['finishes']-base['finishes'],
+                    archives=sum(r['run_id'] == run_id for r in index.values()), track_gaps=len(row['gaps']))
+    metrics = state['metrics']
+    assert metrics['writes'] and metrics['frames'] and (not host or args.dedicated or args.rooms or 0 < metrics['ride_max_bytes'] <= 1000)
+    print('MEASURE', run_id, player.path.name, metrics)
+    return evidence
+
+
+def archive_pair(a, b, run_id, host_settlements=1):
+    host = saved_archive(a, run_id, True, host_settlements)
+    guest = saved_archive(b, run_id, False, 1)
+    compare_pair.assert_foundation_pair(host, guest, args.dedicated or args.rooms)
+    assert run_id not in finished
+    finished[run_id] = host, guest
+    print('PASS foundation archive', run_id, 'seat', host['seat'], host['personal'], guest['personal'])
+    return host, guest
+
+
+def check_observations():
+    for run_id, (host, guest) in finished.items():
+        folder = args.pair_dir / run_id
+        samples = []
+        for name, archived in (('host.log',host), ('guest.log',guest)):
+            path = folder / name
+            rows = compare_pair.read(path, archived['host'], archived['seat'])
+            observed = compare_pair.read_foundation(path, rows)
+            assert observed == archived, (observed, archived)
+            samples.append(rows)
+        result = compare_pair.compare(*samples)
+        assert result['matching_finish'], result
+        print('PASS observed pair', folder, 'host-leg', 'left' if host['seat'] == 1 else 'right')
 
 
 def lap(a, b, side):
@@ -185,6 +294,8 @@ def lap(a, b, side):
     after = a.wait()["angle"], b.wait()["angle"]
     assert after[0] != before[0] and after[1] == before[1], (before, after)
     assert a.wait()['authority'] and not b.wait()['authority']
+    run_id = a.wait()['run_id']
+    assert run_id and b.wait()['run_id'] == run_id
     legs = [a,b] if side == 1 else [b,a]
     for n,player in enumerate(legs,1):
         for c in [a,b]:
@@ -196,6 +307,10 @@ def lap(a, b, side):
         player.send('blur' if side == 1 else 'key 0')
         for c in [a,b]:
             c.wait(down=[False,False])
+    if not args.phase_only:
+        # Stop before the relay warning while preserving the 850 ms phase probe.
+        for c in (a, b):
+            c.send('brake 1')
     check_phase(a, b, side, args.phase_trace)
     if args.phase_only:
         a.send('leave')
@@ -219,14 +334,12 @@ def lap(a, b, side):
     # Isolate the straight-line timing replay from warm-up coasting. Otherwise
     # a slower machine can cross the missed-gate boundary before the last edge.
     for c in (a, b):
-        c.send('brake 1')
-    for c in (a, b):
         c.wait(attempt=1, braking=2, stopped=True, count=2)
     for c in (a, b):
         c.send('brake 0')
     for c in (a, b):
         c.wait(attempt=1, braking=0, down=[False, False])
-    start = int(a.wait()['stamp']) + 500
+    start = int(a.wait()['stamp']) + 300
     for c in [a,b]:
         c.send(f'timed {start}')
     for c in [a,b]:
@@ -278,6 +391,8 @@ def lap(a, b, side):
         time.sleep(.2)
         b.wait(settled=1)
         print('PASS exactly one settlement', a.path.name)
+        host, guest = archive_pair(a,b,run_id)
+        assert host['retries'] == 2 and host['falls'] == 1 and host['seat'] == side
     if a.path.name=='one' and side==2:
         # Start the outage from rest so coasting past the missed-gate boundary
         # cannot introduce an unrelated respawn during the silence interval.
@@ -594,6 +709,8 @@ def mountain(a, b):
             player.send('no_hints')
             player.wait(signals=False, hints=False)
         player.send('drive')
+    run_id = a.wait()['run_id']
+    assert run_id and b.wait()['run_id'] == run_id
     if args.clean_ride:
         attempt = 1
     elif args.adventure:
@@ -651,12 +768,15 @@ def mountain(a, b):
             assert 180*60 <= ends[0][0] <= 300*60, ends
         print('PASS clean ride', roles, 'quiet', args.quiet_ride, ends[0][0]/60)
     print('PASS native route',args.route,'checkpoints, single finish, synchronized splits',ends[0])
+    host, guest = archive_pair(a,b,run_id)
+    assert host["retries"] == retries and host["tick"] == ends[0][0] and host["splits"] == ends[0][1:]
     if forest:
         verify_review(a, b, ends[0])
     rematch(a, b, attempt + 1, roles)
 
 
 def rematch(a,b,attempt,roles=(1,2)):
+    initial = a.wait()['run_id']
     a.send('rematch')
     for player in (a,b):
         player.wait(done=True, flags=[True,False])
@@ -671,6 +791,8 @@ def rematch(a,b,attempt,roles=(1,2)):
         state = player.wait(state=4, attempt=attempt, cp=0, done=False)
         assert state['experience'][0] < 180, state
         assert not state['team'], state
+        assert initial and state['run_id'] and state['run_id'] != initial and state['ride_status'] == 'active'
+    assert a.wait()['run_id'] == b.wait()['run_id']
     print('PASS two-party rematch, same seats, new timer')
 
 
@@ -753,6 +875,7 @@ def experience_only(a,b):
         player.wait(done=True,settled=1)
         rows = json.loads((player.path/'course-results-v1.json').read_text(encoding='utf-8'))['records']
         assert len(rows)==1 and list(rows.values())[0]['best']==600 and list(rows.values())[0]['wins']==1, rows
+    archive_pair(a,b,a.wait()['run_id'])
     if args.retry_only:
         retry_trials(a,b)
         return
@@ -784,10 +907,113 @@ def relay_pair(host, guest):
     for player in pair:
         player.wait(attempt=2, reason='relay', falls=1, valid=[0, 0], relay=-1, settled=0)
         player.send('key 0')
+    for player in pair:
+        ride = player.wait()['ride']
+        assert ride['rescues'] == [0,1] and ride['retries'] == ride['falls'] == 1, ride
     print('PASS ENet relay warning, guest rescue, held keys, shared fall and reset')
 
 
-def suite(a,b,c):
+def test_foundation_pair(host, guest):
+    assert hasattr(compare_pair, 'assert_foundation_pair'), 'missing assert_foundation_pair'
+    changed = dict(guest, retries=guest['retries'] + 1)
+    try:
+        compare_pair.assert_foundation_pair(host, changed)
+    except ValueError as error:
+        assert 'retries' in str(error), error
+    else:
+        raise AssertionError('forged guest retries accepted')
+    compare_pair.assert_foundation_pair(host, guest)
+    assert host['rescues'] == guest['rescues'] == [0,1]
+    assert host['retries'] == guest['retries'] == host['falls'] == guest['falls'] == 1
+    assert host['finishes'] == guest['finishes'] == 1
+    assert host['personal']['rescues'] == 0 and guest['personal']['rescues'] == 1
+
+
+def foundation_only(a,b):
+    pair = a,b
+    a.send('host')
+    a.wait(state=2)
+    b.send('join 127.0.0.1')
+    b.wait(state=2)
+    for side, player in enumerate(pair, 1):
+        player.send(f'seat {side}')
+    for player in pair:
+        player.wait(role=[1,2])
+        player.send('ready')
+    for player in pair:
+        player.wait(state=4, attempt=1, min_tick=1)
+    first = b.wait()['ride']
+    assert first.get('run_id'), ('missing authoritative ride statistics', first)
+    assert a.wait()['ride']['run_id'] == first['run_id']
+    a.send('skip_batches')
+    a.wait()
+    a.send('key 1')
+    a.wait(valid=[1,0])
+    a.send('key 0')
+    b.wait(missing=True, track_gap=True, min_tick=54)
+    issued = a.wait()['ride']
+    assert issued['seq'] > 1 and issued['valid'] == [1,0], issued
+    b.wait(accepted=issued['seq'], confirmed_seq=issued['seq'], row_gap=False)
+    print('PASS ordinary update before disconnect', issued['seq'])
+    b.wait(danger=True, next=1, valid=[1,0])
+    b.send('key 1')
+    a.wait(valid=[1,1], down=[False,True])
+    b.send('drop')
+    b.wait(state=0)
+    frozen = a.wait(guest=0,state=2,paused=True)['ride']
+    assert frozen['valid'] == [1,1] and frozen['best'] == 2 and frozen['rescues'] == [0,1], frozen
+    b.send('retry')
+    state = b.wait(state=2,paused=True,attempt=1,ride=frozen)
+    assert state['accepted'] == frozen['seq'] and not state['row_gap'], state
+    print('PASS skipped batch, sparse trace and resume', frozen)
+    for player in pair:
+        player.send('ready')
+    for player in pair:
+        player.wait(state=4,attempt=2,min_tick=2)
+    for player in pair:
+        player.wait(attempt=3, reason='relay', falls=1, valid=[0,0], relay=-1, settled=0)
+    for player in pair:
+        player.wait(attempt=3, min_tick=2)
+    a.send('test_finish')
+    terminal = a.wait(done=True,closed=1)['ride']
+    assert terminal['run_id'] == first['run_id'] and terminal['status'] == 'finished', terminal
+    b.wait(done=True,ride=terminal,closed=1,accepted=terminal['seq'],row_gap=False)
+    a.send('finish_again')
+    a.wait(settled=1)
+    host, guest = archive_pair(a,b,first['run_id'])
+    test_foundation_pair(host, guest)
+    assert guest['track_gaps'] > 0
+    rematch(a,b,4)
+    second = a.wait()['ride']
+    assert second['run_id'] != first['run_id']
+    a.send('old_ride')
+    a.wait()
+    time.sleep(.2)
+    for player in pair:
+        state = player.wait(closed=1,settled=1)
+        assert state['ride']['run_id'] == second['run_id'] and state['ride']['valid'] == [0,0], state
+    # The host keeps two session settlements. The rejoined guest starts
+    # counting again from zero. The observer must report one on each side.
+    b.send('drop')
+    b.wait(state=0)
+    a.wait(guest=0, state=2, paused=True)
+    b.send('retry')
+    b.wait(state=2, paused=True, run_id=second['run_id'])
+    for player in pair:
+        player.send('ready')
+    for player in pair:
+        player.wait(state=4, attempt=5, min_tick=3, run_id=second['run_id'])
+    a.send('test_finish')
+    replay, _ = archive_pair(a, b, second['run_id'], host_settlements=2)
+    assert replay['rescues'] == [0,0] and replay['retries'] == 0
+    print('PASS rematch rejoin', replay['run_id'])
+    print('PASS foundation sync', terminal)
+
+
+def suite(a,b,c=None):
+    if args.foundation_only:
+        foundation_only(a,b)
+        return
     if args.mailbox_only:
         b.send('repeat')
         b.send('leave')
@@ -874,7 +1100,8 @@ def suite(a,b,c):
     assert 'IPv4' in b.wait(state=0)['notice']
     b.send('repeat')
     b.wait(state=1)
-    assert '超时' in b.wait(state=0)['notice']
+    timeout_hint = b.wait(state=0)['notice']
+    assert '超时' in timeout_hint and 'UDP' in timeout_hint and f"两端协议均为 {b.wait()['protocol']}" in timeout_hint, timeout_hint
     a.send('host')
     a.wait(state=2)
     b.send('retry')
@@ -977,6 +1204,7 @@ def dedicated(server, a, b, spare):
     if args.finish:
         ends = [p.wait(timeout=300,attempt=4,done=True,settled=1,cp=6) for p in (a,b)]
         assert ends[0]['team'] == ends[1]['team'] and ends[0]['experience'] == ends[1]['experience']
+        archive_pair(a,b,ends[0]['run_id'])
         verify_review(a,b,ends[0]['experience'])
         rematch(a,b,5,[2,1])
         print('PASS dedicated full ride and replay', ends[0]['experience'])
@@ -1092,6 +1320,7 @@ def private_rooms(root):
             ends = [p.wait(timeout=300,attempt=3,done=True,settled=1,cp=6) for p in (a,b)]
             assert ends[0]['team'] == ends[1]['team'] and ends[0]['experience'] == ends[1]['experience']
             verify_review(a,b,ends[0]['experience'])
+            archive_pair(a,b,ends[0]['run_id'])
             print('PASS private full ride after rejoin',ends[0]['experience'])
             return
         # Both seats remain connected after the invitation expires.
@@ -1142,13 +1371,15 @@ with tempfile.TemporaryDirectory() as root:
         sys.exit(0)
     if args.rooms:
         private_rooms(root)
+        if args.pair_dir:
+            check_observations()
         sys.exit(0)
     clients = []
     server = Server(Path(root)/'server', port) if args.dedicated else None
     try:
         if server:
             server.health(players=0,bikes=0,port=port)
-        for name in ['one','two','wrong']:
+        for name in (['one','two'] if args.foundation_only else ['one','two','wrong']):
             clients.append(Client(root,name))
         if server:
             dedicated(server, *clients)
@@ -1166,3 +1397,5 @@ with tempfile.TemporaryDirectory() as root:
             raise RuntimeError('Native clients logged errors or failed to exit')
     if (not server or args.finish) and not args.experience_only and not args.signals_only and args.route in ('forest', 'forest-jump'):
         check_gate_pair(clients[0], clients[1])
+    if args.pair_dir:
+        check_observations()

@@ -6,7 +6,7 @@ var root := ""
 var sequence := 0
 var last_command := ""
 var deferred_reads := 0
-var last := ""
+var next_snapshot_usec := 0
 var started := 0
 const Pilot = preload("res://ride/riding_line.gd")
 var driving := false
@@ -20,6 +20,73 @@ var air_tick := 0
 var landed := false
 var replay_start := -1
 var edge := 0
+var ride_head := {}
+var accepted := 0
+var closed := 0
+var missing := false
+var row_gap := false
+var track_gap := false
+var skip := []
+var old_close := {}
+var initial_totals := {}
+var opening_revision := 0
+var packet_bytes := 0
+var frame_us := []
+var write_us := []
+var frame_start := 0
+var metrics := {}
+
+func _observe_head(value: Dictionary) -> void:
+	if ride_head.get("run_id") != value.run_id:
+		var profile: Dictionary = room.recorder.profile.snapshot()
+		initial_totals = profile.totals
+		opening_revision = profile.revision
+		packet_bytes = 0
+		frame_us.clear()
+		write_us.clear()
+		frame_start = 0
+		metrics.clear()
+		missing = false
+		row_gap = false
+		track_gap = false
+	ride_head = value
+	if value.status != "active":
+		closed += 1
+
+func _observe_row(row: Dictionary) -> void:
+	if row.kind == "start":
+		accepted = 0
+	accepted += 1
+
+func _observe_gap(_first: int, _last: int, track: bool) -> void:
+	if track:
+		track_gap = true
+	else:
+		row_gap = true
+
+func _relay_packet(method: StringName, key: String, payload: Variant) -> void:
+	packet_bytes = maxi(packet_bytes, var_to_bytes([key,payload]).size())
+	if method in skip:
+		skip.erase(method)
+		return
+	if method == &"_head" and key == "close":
+		old_close = payload
+	room.ride_sync._send(method,key,payload)
+
+func _p95(samples: Array) -> int:
+	if samples.is_empty():
+		return 0
+	samples.sort()
+	return samples[ceili(samples.size() * 0.95) - 1]
+
+func _saved(revision: int, error: int, elapsed_usec: int) -> void:
+	if error != OK or ride_head.is_empty() or revision < opening_revision:
+		return
+	write_us.append(elapsed_usec)
+	if ride_head.status == "finished" and revision == room.recorder.profile.snapshot().revision:
+		metrics = {"ride_max_bytes":packet_bytes, "frames":frame_us.size(), "frame_p95_us":_p95(frame_us),
+			"writes":write_us.size(), "save_p95_us":_p95(write_us), "save_max_us":write_us.max(),
+			"display":DisplayServer.get_name()}
 
 func timed_input() -> void:
 	var side: int = room.seats[room.local_index()]-1
@@ -71,6 +138,14 @@ func ride() -> void:
 func start(session: Node) -> void:
 	room = session
 	try_gate = "--bb-try-gate" in OS.get_cmdline_user_args()
+	room.recorder.store.saved.connect(_saved)
+	var sync = room.ride_sync
+	sync.receiver.updated.connect(_observe_head)
+	sync.receiver.accepted.connect(_observe_row)
+	sync.receiver.gap.connect(_observe_gap)
+	sync.receiver.missing.connect(func(_id,_seq): missing = true)
+	sync.outbound.disconnect(sync._send)
+	sync.outbound.connect(_relay_packet)
 	root = OS.get_environment("BB_QA_DIR")
 	if not root.is_absolute_path() or not DirAccess.dir_exists_absolute(root):
 		get_tree().quit(2)
@@ -90,6 +165,13 @@ func _read_command() -> String:
 	return line
 
 func _process(_delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	if room.state == room.State.RUNNING and ride_head.get("status") == "active":
+		if frame_start:
+			frame_us.append(now - frame_start)
+		frame_start = now
+	else:
+		frame_start = 0
 	var line := _read_command()
 	if not line.is_empty():
 		var cmd := line.split(" ")
@@ -137,9 +219,12 @@ func _process(_delta: float) -> void:
 					room.run.finished = true
 					if room.run.trail:
 						room.run.trail.done = true
+			"skip_batches": skip = [&"_rows",&"_trace"]
+			"old_ride": room.ride_sync._head.rpc_id(room.guest,"close",old_close)
 			"finish_again":
 				for i in 10:
 					room._critical.rpc_id(room.guest,room.event_id,"finish",room.sample)
+					room.ride_sync._head.rpc_id(room.guest,"close",old_close)
 			"brake": key_event(KEY_S, cmd[1] == "1")
 			"escape":
 				key_event(KEY_ESCAPE, true)
@@ -221,6 +306,12 @@ func _process(_delta: float) -> void:
 			countdown_trace.append(room.countdown)
 	elif room.state != room.State.RUNNING or room.sample.get("done", false):
 		countdown_trace.clear()
+	# Publish at most once per 16 ms between commands. Input, driving and
+	# countdown observation still run every frame. Always acknowledge promptly.
+	if line.is_empty() and now < next_snapshot_usec:
+		return
+	next_snapshot_usec = now + 16000
+	var profile: Dictionary = room.recorder.profile.snapshot()
 	var calls := []
 	for i in 2:
 		calls.append(room.calls.current(i, room.sample.get("tick",0)))
@@ -228,9 +319,16 @@ func _process(_delta: float) -> void:
 		var invite := FileAccess.open(root.path_join("invite"),FileAccess.WRITE)
 		invite.store_string(room.room_code)
 		invite.close()
-	var state := JSON.stringify({
+	var data := {
+		"protocol":room.protocol,
 		"calls":calls, "signals":get_parent().get_node("HUD").signals_visible,
 		"hints":get_parent().get_node("HUD").hints,
+		"run_id":profile.cursor.get("run_id",""), "ride_status":profile.cursor.get("status",""),
+		"confirmed_seq":profile.cursor.get("seq",0), "profile_revision":profile.revision,
+		"saved_revision":room.recorder.saved_revision,
+		"metrics":metrics, "initial_totals":initial_totals,
+		"ride":ride_head, "closed":closed, "accepted":accepted, "missing":missing,
+		"row_gap":row_gap, "track_gap":track_gap,
 		"countdown_trace": countdown_trace,
 		"drill":room.drill.mode, "passed":room.drill.passed,
 		"experience":Array(room.sample.get("experience", PackedInt32Array())),
@@ -270,15 +368,23 @@ func _process(_delta: float) -> void:
 		"slot":room.local_index(), "paired":room.paired(), "state": room.state, "guest": room.guest, "role": room.seats,
 		"assist":room.assist, "flags": room.ready_flags, "down": room.pressed, "count": room.strokes,
 		"side": room.last_side, "seconds":room.countdown, "notice":room.notice,
-		"angle":snappedf(get_parent().yaw, 0.001)
-	})
-	if last != state:
-		last = state
-		var data: Dictionary = JSON.parse_string(state)
-		data["ms"] = Time.get_ticks_msec() - started
-		data["nodes"] = get_tree().get_node_count()
-		data["riders"] = get_parent().find_children("Rider", "", true, false).size()
-		if room.state == room.State.COUNTDOWN and data["riders"] != 1:
-			push_error("Expected one rider during countdown")
-		var out := FileAccess.open(root.path_join("state.json"), FileAccess.WRITE)
-		out.store_string(JSON.stringify(data))
+		"angle":snappedf(get_parent().yaw, 0.001),
+		"ms":Time.get_ticks_msec() - started, "nodes":get_tree().get_node_count(),
+		"riders":get_parent().find_children("Rider", "", true, false).size()
+	}
+	if room.state == room.State.COUNTDOWN and data["riders"] != 1:
+		push_error("Expected one rider during countdown")
+	# A concurrent reader must never see the interval between truncate and
+	# close. If Windows still has the old file open, retry the latest state
+	# next frame. The command sequence is monotonic across failed publishes.
+	var pending := root.path_join("state.tmp")
+	var out := FileAccess.open(pending, FileAccess.WRITE)
+	if not out:
+		next_snapshot_usec = 0
+		return
+	var written := out.store_string(JSON.stringify(data))
+	out.flush()
+	written = written and out.get_error() == OK
+	out.close()
+	if not written or DirAccess.rename_absolute(pending,root.path_join("state.json")) != OK:
+		next_snapshot_usec = 0

@@ -1,5 +1,7 @@
 extends RefCounted
 
+signal fact(kind: String, leg: int, data: Dictionary)
+
 const Tuning = preload("res://physics/tuning.gd")
 const START := 0.68
 # Elapsed authority ticks since the last accepted stroke, including its power phase.
@@ -25,10 +27,11 @@ var streak := 0
 var best := 0
 var misses := 0
 
-func miss(side: int) -> void:
+func miss(side: int, reason: String) -> void:
 	misses += 1
 	result[side] = "空踩 · 等待换脚"
 	streak = 0
+	fact.emit("miss", side, {"reason":reason})
 
 func _init(settings: Tuning) -> void:
 	cfg = settings
@@ -40,7 +43,7 @@ func torque(side: int, force: float) -> float:
 	return maxf(0.0, sin(angle + side * PI)) * cfg.crank_length * force
 
 # side is anatomical (left=0), regardless of which peer hosts.
-func input(side: int, seq: int, value: float) -> void:
+func input(side: int, seq: int, value: float, automatic := false) -> void:
 	if seq <= serial[side]:
 		return
 	serial[side] = seq
@@ -48,7 +51,10 @@ func input(side: int, seq: int, value: float) -> void:
 	held[side] = clampf(value, 0, 1)
 	if held[side] == 0 and pending == side:
 		pending = -1
-		miss(side)
+		if automatic:
+			result[side] = "等待踩踏"
+		else:
+			miss(side, "cancelled")
 	if held[side] == 0 and active == side:
 		released = true
 	if down or held[side] == 0:
@@ -60,12 +66,14 @@ func input(side: int, seq: int, value: float) -> void:
 		result[side] = "等待踏板进入发力区"
 		return
 	if side != next_leg() or active != -1:
-		miss(side)
+		miss(side, "busy" if active != -1 else "wrong_leg")
 		return
 	begin(side)
 
 func begin(side: int) -> void:
-	result[side] = "补踩成功" if relay >= WARN_TICKS else "有效发力"
+	var rescue := relay >= WARN_TICKS
+	var buffered := pending == side
+	result[side] = "补踩成功" if rescue else "有效发力"
 	relay = 0
 	pending = -1
 	active = side
@@ -74,6 +82,7 @@ func begin(side: int) -> void:
 	released = false
 	elapsed = 0
 	accepted[side] += 1
+	fact.emit("stroke", side, {"rescue":rescue, "buffered":buffered})
 
 func balance_step(suspended: bool) -> float:
 	if relay < 0:
@@ -81,6 +90,8 @@ func balance_step(suspended: bool) -> float:
 	# A planned stop can pause the handoff, never cancel an existing warning.
 	if not suspended or relay >= WARN_TICKS:
 		relay = mini(relay + 1, FALL_TICKS)
+		if relay == WARN_TICKS:
+			fact.emit("danger", next_leg(), {"relay":relay})
 	if relay < WARN_TICKS:
 		return 0.0
 	# Lean toward the weighted foot until the opposite foot takes over.
@@ -90,7 +101,7 @@ func balance_step(suspended: bool) -> float:
 func advance(dt: float, speed: float, rear_load: float) -> float:
 	if pending >= 0:
 		if remaining < -0.000001:
-			miss(pending)
+			miss(pending, "expired")
 			pending = -1
 		elif pending == next_leg() and active == -1:
 			begin(pending)

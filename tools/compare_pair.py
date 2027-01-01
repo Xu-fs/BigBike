@@ -1,8 +1,49 @@
 """Compare one host/seat combination in two opt-in BigBike logs. Offline only."""
 import argparse
 import json
+import re
 from math import ceil
 from pathlib import Path
+
+TEAM = ('run_id', 'seq', 'tick', 'mm', 'valid', 'rescues', 'streak', 'best',
+        'retries', 'falls', 'splits', 'status')
+
+
+def assert_foundation_pair(host: dict, guest: dict, dedicated=False) -> None:
+    for field in TEAM + ('config',):
+        if field not in host or host[field] != guest.get(field):
+            raise ValueError(f'Different or missing {field} in foundation summaries')
+    if not re.fullmatch('[a-f0-9]{32}', host['run_id']) or host['status'] != 'finished':
+        raise ValueError('Expected one finished run')
+    if host['seat'] not in (1, 2) or guest['seat'] != 3 - host['seat']:
+        raise ValueError('Seats are not complementary')
+    for row, role in ((host, not dedicated), (guest, False)):
+        if row['host'] is not role or row['archives'] != 1 or row['finishes'] != 1 or row['revision'] <= 0:
+            raise ValueError('Expected correct role, one saved archive and one finish per participant')
+        leg = row['seat'] - 1
+        expected = {'ticks': row['tick'], 'mm': row['mm'], 'valid': row['valid'][leg],
+                    'rescues': row['rescues'][leg]}
+        if row['personal'] != expected:
+            raise ValueError(f'Incorrect personal delta on seat {leg+1}')
+
+
+def read_foundation(path, samples):
+    starts, ends = [], []
+    with path.open(encoding='utf-8', errors='replace') as log:
+        for line in log:
+            if line.startswith('BB_RUN '):
+                starts.append(line.split(maxsplit=1)[1].strip())
+            elif line.startswith('BB_FOUNDATION '):
+                ends.append(json.loads(line.split(maxsplit=1)[1]))
+            elif line.startswith('BB_PAIR '):
+                sample = json.loads(line[8:])
+                if not starts or any(sample[k] != samples[0][k] for k in ('host','seat','config')):
+                    raise ValueError('Mixed or ungrouped BB_PAIR records')
+    if len(ends) != 1 or starts != [ends[0]['run_id']]:
+        raise ValueError(f'Expected exactly one BB_RUN and matching BB_FOUNDATION in {path}')
+    if any(ends[0][k] != samples[0][k] for k in ('host','seat','config')):
+        raise ValueError('Foundation identity differs from BB_PAIR')
+    return ends[0]
 
 
 def read(path, is_host, seat, slot=None):
@@ -96,14 +137,21 @@ if __name__ == "__main__":
     parser.add_argument("guest", type=Path)
     parser.add_argument("--host-leg","--first-leg", choices=("left","right"), required=True)
     parser.add_argument("--dedicated", action="store_true", help="Pass first then second remote seat logs")
+    parser.add_argument("--foundation", action="store_true", help="Require a single saved ride per log")
     args = parser.parse_args()
     side = 1 if args.host_leg == "left" else 2
     try:
-        if args.dedicated:
-            result = compare(read(args.host, False, side, 0), read(args.guest, False, 3-side, 1))
-        else:
-            result = compare(read(args.host, True, side), read(args.guest, False, 3-side))
-    except (ValueError, KeyError, OSError) as error:
+        host = read(args.host, not args.dedicated, side, 0 if args.dedicated else None)
+        guest = read(args.guest, False, 3-side, 1 if args.dedicated else None)
+        result = compare(host, guest)
+        if args.foundation:
+            first = read_foundation(args.host, host)
+            second = read_foundation(args.guest, guest)
+            assert_foundation_pair(first, second, args.dedicated)
+            result['foundation'] = {k: first[k] for k in TEAM}
+            result['personal'] = [row['personal'] for row in (first,second)]
+            result['track_gaps'] = [row['track_gaps'] for row in (first,second)]
+    except (ValueError, KeyError, OSError, TypeError, IndexError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))
     raise SystemExit(int(not result["matching_finish"]))

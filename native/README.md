@@ -4,6 +4,14 @@
 
 V0.4 的松岭训练场包含左右两个不同半径的弯道、三种路面、坡唇和检查点。房主计算车辆运动，两个玩家各控制自己的一条腿。暂未开放公网匹配。
 
+## 本机骑行档案
+
+房主或专用服生成每局唯一编号、分腿事件与团队统计。客户端按本机座位保存有效发力、补踩、距离和骑行时间。整关重赛新建一局，重连、复位和摔车沿用原局。分段重练不计入整关。专用服不写玩家档案。
+
+个人档案在 `user://player-profile.json`，保留最近三份历史版本，`user://ride-history/` 存放每局摘要、事件和 5 Hz 轨迹。另一个实例占用或版本不受支持时停止写入。手动排查请先退出所有游戏并备份整个目录。用 `--bb-test` 或 `--bb-field` 时每个进程需独立设置绝对路径 `BB_QA_DIR`。
+
+运行 `python3 tools/test_lan.py --app "$GODOT" --project native --foundation-only --pair-dir "$TMPDIR/archives"` 验证丢包补发、回座与重赛。每局对照证据在运行编号子目录中，用 `python3 tools/compare_pair.py <目录>/host.log <目录>/guest.log --host-leg left --foundation` 复核。
+
 ## 选图与桌面设置
 
 从「选择地图」进入松岭训练场、林间桥或雾岭栈道。林间桥全程完成后推荐进入第二关。当前可自由选图练习，局域网双方需要先选同一地图，换图需返回主页。雾岭栈道的 AI 会在碎石坡收脚，湿滑 S 弯要小幅压弯，回到硬土后交替发力爬坡。可从仓库根目录执行 `godot --path native res://levels/mist_ridge.tscn`。私房目前仅支持林间桥。

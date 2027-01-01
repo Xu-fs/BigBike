@@ -28,6 +28,8 @@ var tickets: Array[String] = ["",""]
 var seats: Array[int] = [0, 0] # 0 = unassigned, 1 = left, 2 = right
 var ready_flags: Array[bool] = [false, false]
 const RideControls = preload("res://ride/ride_controls.gd")
+const RideFacts = preload("res://ride/ride_facts.gd")
+var facts := RideFacts.new()
 const Partner = preload("res://ride/practice_partner.gd")
 const Drill = preload("res://ride/practice_drill.gd")
 const Records = preload("res://ride/practice_records.gd")
@@ -65,6 +67,11 @@ const TrailRoute = preload("res://levels/trail_route.gd")
 const TrailRoad = preload("res://levels/trail_road.gd")
 var route: TrailRoute
 var run: CourseRun
+const RideSync = preload("res://net/ride_sync.gd")
+var ride_sync := RideSync.new()
+const RideRecorder = preload("res://ride/ride_recorder.gd")
+var recorder := RideRecorder.new()
+var _ride_rows := []
 var received: Array[int] = [-1, -1]
 var sample := {}
 const SyncClock = preload("res://net/clock.gd")
@@ -79,6 +86,7 @@ var settlements := 0
 var paused := false
 var resume_key := ""
 var resume_address := ""
+var _returning_guest := false
 var reserve_until := 0
 var last_signal: Array[int] = [0,0]
 var unloaded: Array[bool] = [false,false]
@@ -219,7 +227,23 @@ func _notification(what: int) -> void:
 			act("brake", 0)
 			act("crouch", 0)
 
+func _init() -> void:
+	ride_sync.name = "RideSync"
+	add_child(ride_sync)
+
 func _ready() -> void:
+	if not dedicated:
+		_attach_recorder()
+	_setup_room()
+
+func _attach_recorder() -> void:
+	recorder.warning.connect(_save_warning)
+	var path := RideRecorder.storage_path()
+	var err := recorder.attach(ride_sync.receiver,path)
+	if err != OK:
+		_save_warning("测试目录无效，骑行档案已禁写" if path.is_empty() else "骑行档案只读，无法保存进度")
+
+func _setup_room() -> void:
 	if layout == null:
 		layout = load(Park.DEFAULT_PATH)
 	_new_run()
@@ -229,20 +253,54 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_departed)
 	multiplayer.peer_connected.connect(_pending)
 
+func _save_warning(message: String) -> void:
+	push_warning(message)
+	notice = message
+	if ride_sync.is_inside_tree():
+		changed.emit()
+
+func _bind_peers() -> void:
+	ride_sync.first_peer = connections[0]
+	ride_sync.guest = connections[1]
+
+func _exit_tree() -> void:
+	facts.detach()
+	ride_sync.first_peer = 0
+	ride_sync.guest = 0
+	_flush_ride()
+	if recorder.shutdown() != OK:
+		push_warning("退出时未能保存全部骑行进度")
+
 enum Replay { NONE, FULL, TRIAL }
 var choices: Array[int] = [Replay.NONE, Replay.NONE]
 
 func _new_run() -> void:
 	choices.fill(Replay.NONE)
 	calls.clear()
+	facts.detach()
 	run = CourseRun.new(layout,route)
 	run.flight_event.connect(_on_flight)
+	_ride_rows.clear()
+	ride_sync.clear_sender()
+	run.events.recorded.connect(_ride_rows.append)
+	run.history.sampled.connect(ride_sync.sample)
+
+func _flush_ride() -> void:
+	if server and run and not run.trial:
+		recorder.path = sample.get("trail",{}).get("path",[])
+		ride_sync.publish(run.events.summary(), _ride_rows, [])
+		_ride_rows.clear()
 
 func _on_flight(kind: String, tick: int, meters: float, air_ticks: int) -> void:
+	if not run.trial:
+		run.events.append(run.ride_ticks, kind, -1, {"meters":meters, "air_ticks":air_ticks})
 	var suffix := " air_ticks=%d" % air_ticks if air_ticks else ""
 	_mark("%s attempt=%d tick=%d m=%.2f%s" % [kind, attempt, tick, meters, suffix])
 
 func _reset_room() -> void:
+	ride_sync.first_peer = 0
+	ride_sync.guest = 0
+	_returning_guest = false
 	if server:
 		resume_key = ""
 	practice = false
@@ -278,12 +336,17 @@ func _reset_room() -> void:
 	countdown = 0
 
 func leave(message := "") -> void:
+	ride_sync.guest = 0
+	ride_sync.first_peer = 0
+	_flush_ride()
 	if not dedicated and not practice and not run.trial:
 		ProgressStore.save(sample)
 	if server or message.is_empty() or (state == State.LOBBY and not paused):
 		resume_key = ""
 	if message.is_empty() or resume_key.is_empty():
 		_clear_private()
+	if resume_key.is_empty():
+		recorder.close_incomplete()
 	state = State.HOME
 	pending.clear()
 	budgets.clear()
@@ -467,8 +530,12 @@ func _failed() -> void:
 
 func _lost() -> void:
 	if not server and state != State.HOME:
-		if state != State.CONNECTING and (attempt == 0 or sample.get("done", false) or (state == State.COUNTDOWN and not paused)):
+		# The reliable opening is sent just before the RUNNING sync assigns attempt.
+		var unopened := (attempt == 0 or (state == State.COUNTDOWN and not paused)) and not recorder.has_active_run()
+		if state != State.CONNECTING and (unopened or sample.get("done", false)):
 			resume_key = ""
+		if not resume_key.is_empty():
+			recorder.suspend_run(Time.get_ticks_msec() + RESERVE_MS,true)
 		leave("私房连接中断，服务重启后请重新建房" if room_code else "房主已退出或连接中断，请确认房间后重试。")
 
 func _departed(id: int) -> void:
@@ -478,6 +545,7 @@ func _departed(id: int) -> void:
 		return
 	var index := connections.find(id)
 	connections[index] = 0
+	_bind_peers()
 	if bike and (paused or not bike.freeze):
 		if not reserve_until:
 			reserve_until = Time.get_ticks_msec() + RESERVE_MS
@@ -488,6 +556,8 @@ func _departed(id: int) -> void:
 		return
 	if run.finished and not run.trial:
 		ProgressStore.save(sample)
+	_flush_ride()
+	recorder.close_incomplete()
 	var keep := seats[0]
 	_reset_room()
 	seats[0] = keep
@@ -504,6 +574,7 @@ func _reopen() -> void:
 	_reset_room()
 	state = State.LOBBY
 	connections.assign(keep)
+	_bind_peers()
 	if _targets().size():
 		attempt = token
 		event_id = serial
@@ -515,7 +586,7 @@ func _reopen() -> void:
 
 func _issue_ticket(index: int) -> void:
 	tickets[index] = Crypto.new().generate_random_bytes(16).hex_encode()
-	_ticket.rpc_id(connections[index],tickets[index],index)
+	_ticket.rpc_id(connections[index],tickets[index],index,ride_sync.head.get("run_id","") if paused and not run.trial else "")
 
 func _admit(key: String) -> int:
 	if not Directory.valid_code(key,32):
@@ -579,21 +650,34 @@ func _hello(version: int, build: String, key: String) -> void:
 		if paired():
 			reserve_until = 0
 		_issue_ticket(index)
+		_bind_peers()
 		_mark("handshake")
 		notice = ""
 		_publish()
 		if paused:
+			recorder.resume_run(ride_sync.head.get("run_id",""))
+			ride_sync.reopen()
 			_restore.rpc_id(id,snapshot())
 
 @rpc("authority","call_remote","reliable")
-func _ticket(key: String, index := 1) -> void:
+func _ticket(key: String, index := 1, restored_id := "") -> void:
+	if state != State.CONNECTING and (state == State.HOME or index != remote_slot):
+		return
 	remote_slot = index
+	# The server rotates tickets on every admission, including a valid return.
+	var same_run: bool = not restored_id.is_empty() and restored_id == ride_sync.head.get("run_id")
+	_returning_guest = not resume_key.is_empty() and (key == resume_key or same_run) and resume_address == retry_address
+	if not _returning_guest:
+		recorder.close_incomplete()
 	resume_key = key
 	resume_address = retry_address
 
 @rpc("authority","call_remote","reliable")
 func _restore(frame: Dictionary) -> void:
 	if paused and frame.attempt==attempt:
+		recorder.resume_run(ride_sync.head.get("run_id",""),_returning_guest)
+		_returning_guest = false
+		ride_sync.resume()
 		playback.clear(attempt)
 		_accept(frame)
 
@@ -780,6 +864,7 @@ func _apply_lobby(index: int, action: String, value: int) -> void:
 func _expire_reservation(now: int) -> void:
 	if not server or not paused or paired() or not reserve_until or now < reserve_until:
 		return
+	recorder.close_incomplete()
 	if dedicated:
 		_reopen()
 		return
@@ -792,12 +877,13 @@ func _expire_reservation(now: int) -> void:
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	_expire_reservation(now)
+	recorder.tick(now)
 	if now >= next_probe and not muted:
 		next_probe = now + 300
 		for id in _targets():
 			_probe.rpc_id(id,now)
 	if state == State.CONNECTING and not directory and now - started >= CONNECT_MS:
-		leave("连接超时，请检查地址、同网段与 UDP %d。" % port)
+		leave("连接超时，请检查地址、同网段与 UDP %d。请确认两端协议均为 %d。" % [port,protocol])
 		return
 	if not server:
 		return
@@ -827,7 +913,8 @@ func _release_remote(index := 1) -> void:
 	var input: Inputs = streams[index]
 	input.unload()
 	# The next pedal edge must follow a release, even for an analog trigger.
-	controls.release(bike, index, seats[index], input.applied + 1)
+	var serial: int = bike.crank.serial[seats[index]-1]
+	controls.release(bike, index, seats[index], maxi(input.applied, serial) + 1)
 	run.votes[index] = 0
 	unloaded[index] = true
 
@@ -848,6 +935,8 @@ func _pause() -> void:
 	run.votes.fill(0)
 	_clear_controls()
 	sample = snapshot()
+	_flush_ride()
+	recorder.suspend_run(reserve_until)
 	notice = "练习已暂停" if practice else "骑行暂停，等待队友重新连接"
 	_publish()
 	for id in _targets():
@@ -859,7 +948,7 @@ func _clear_controls() -> void:
 	local_seq = 0
 	streams = [Inputs.new(),Inputs.new()]
 	received.fill(-1)
-	controls.suspend(bike)
+	controls.suspend(bike, "pause")
 
 func _resume() -> void:
 	paused = false
@@ -889,6 +978,12 @@ func spawn(cause: String) -> void:
 	unloaded.fill(false)
 	if bike:
 		run.retire_attempt(bike.crank, cause)
+		controls.suspend(bike, "respawn")
+		if server and cause not in ["start","resume"]:
+			var tick := maxi(run.ride_ticks, run.events.summary().tick)
+			run.events.locate(str(run.trail.current.segment_id) if run.trail else "park", run.checkpoint, bike.position)
+			run.events.append(tick, "retry", -1, {"reason":cause, "falls":run.falls})
+		facts.detach()
 		bike.free()
 	attempt += 1
 	streams = [Inputs.new(), Inputs.new()]
@@ -914,6 +1009,16 @@ func spawn(cause: String) -> void:
 	if waiting_for_restart:
 		bike.freeze = true
 		bike.set_physics_process(false)
+	if server and cause == "start" and not run.trial:
+		recorder.bind_seat(local_index(),seats)
+		var config := config_id()
+		run.events.locate(str(run.trail.current.segment_id) if run.trail else "park", run.checkpoint, bike.position)
+		run.events.begin({"config":config, "route":str(route.route_id) if route else "park",
+			"route_version":route.signature() if route else config, "practice":practice,
+			"mode":drill.mode, "seats":seats, "assist":assist})
+	if server and not run.trial:
+		facts.bind(bike, controls, run)
+		_flush_ride()
 	playback.clear(attempt)
 	sample = snapshot()
 	_mark("attempt=%d cp=%d cause=%s" % [attempt, run.checkpoint, cause])
@@ -981,9 +1086,16 @@ func _physics_process(_dt: float) -> void:
 			spawn(cause)
 			_publish()
 		elif run.finished:
+			if practice and drill.mode != Drill.FULL:
+				run.events.append(run.ride_ticks, "drill", -1, {"passed":drill.passed})
+			else:
+				run.events.append(run.ride_ticks, "finish", -1, {})
 			bike.freeze = true
 			bike.set_physics_process(false)
 	sample = snapshot()
+	if run.finished or run.checkpoint != old_cp or run.ride_ticks % 60 == 0 \
+			or (run.ride_ticks % 6 == 0 and not _ride_rows.is_empty()):
+		_flush_ride()
 	if run.finished:
 		if practice and not run.trial and (drill.mode == Drill.FULL or drill.passed):
 			records.record(drill.mode, seats[0], assist, drill.ticks)
@@ -996,7 +1108,7 @@ func _physics_process(_dt: float) -> void:
 	elif run.checkpoint != old_cp:
 		_event("checkpoint")
 	elif guest and Engine.get_physics_frames() % (60 / snapshot_hz) == 0:
-		var payload := _motion_payload()
+		var payload := RideSync.encode_motion(_motion_payload())
 		for id in _targets():
 			_motion.rpc_id(id,payload)
 
@@ -1054,6 +1166,7 @@ func _accept(frame: Dictionary) -> void:
 	if not playback.push(frame):
 		return
 	sample = frame
+	recorder.path = sample.get("trail",{}).get("path",[])
 	controls.sync(frame.down, frame.count, frame.last)
 
 func render_frame() -> Dictionary:
@@ -1064,6 +1177,7 @@ func render_frame() -> Dictionary:
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _motion(frame: Dictionary) -> void:
 	if not server and state == State.RUNNING and not muted and not sample.get("done",false):
+		frame = RideSync.decode_motion(frame)
 		if route and frame.get("trail") is Array:
 			var t: Array = frame.trail
 			var segment := route.find(t[0].back())
@@ -1119,6 +1233,9 @@ func _sync(stage: int, roles: Array, flags: Array, inputs: Array, seconds: int, 
 		attempt = token
 		playback.clear(attempt)
 	seats.assign(roles)
+	recorder.bind_seat(local_index(),seats)
+	if paused:
+		recorder.flush("pause")
 	ready_flags.assign(flags)
 	controls.sync(inputs, total, side)
 	countdown = seconds

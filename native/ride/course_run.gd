@@ -2,6 +2,8 @@ extends RefCounted
 ## Host-only rules. No network, UI, scene tree or file access.
 const Layout = preload("res://levels/park_layout.gd")
 const Bike = preload("res://physics/bike.gd")
+const RideEvents = preload("res://ride/ride_events.gd")
+const RideHistory = preload("res://ride/ride_history.gd")
 const VOTE_TICKS := 300 # Five seconds at 60 Hz.
 
 signal flight_event(kind: String, tick: int, meters: float, air_ticks: int)
@@ -18,6 +20,8 @@ var timber_phase := 0
 var last_split := PackedInt32Array([0,0,0])
 var trail_ticks := 0
 var ride_ticks := 0
+var events := RideEvents.new()
+var history := RideHistory.new()
 var split_ticks: Array[int] = []
 # A replacement bike has fresh crank counters. Resuming keeps the same bike.
 var retries := 0
@@ -64,6 +68,8 @@ func end_trial(cause: String) -> void:
 	finished = true
 
 func begin_attempt(cause: String) -> float:
+	if cause not in ["start","resume"]:
+		history.cut(ride_ticks)
 	reason = cause
 	_flight = 0
 	finished = false
@@ -97,7 +103,40 @@ func team_result(crank: Bike.Crank) -> Dictionary:
 func advance(bike: Bike) -> String:
 	var previous_cp := checkpoint
 	var was_finished := finished
+	var before := trail.history.size() if trail else 0
 	ride_ticks += 1
+	var cause := _progress(bike)
+	if checkpoint > previous_cp or (finished and not was_finished):
+		# A finish at the same checkpoint still has its own split.
+		split_ticks.append(ride_ticks)
+		if trail and trail.route.route_id == Forest.ID:
+			var row: Dictionary = stats.rows[previous_cp]
+			last_split = PackedInt32Array([row.misses,row.windows,row.unlocks])
+	var segment := str(trail.current.segment_id) if trail else "park"
+	history.step(ride_ticks, bike.snapshot(), segment)
+	events.update_run(ride_ticks, history.mm(), falls, split_ticks)
+	events.locate(segment, checkpoint, bike.position)
+	if not cause.is_empty():
+		return cause
+	if trail and trail.history.size() > before:
+		_record_transition(trail.history[before-1])
+	if checkpoint > previous_cp:
+		events.append(ride_ticks,"checkpoint",-1,{})
+	_flight_step(bike, trail.completed_m+trail.s if trail else -bike.position.z)
+	return ""
+
+func _record_transition(previous: StringName) -> void:
+	var data := {"from":str(previous)}
+	if trail.route.find(previous).successors.size() > 1:
+		events.append(ride_ticks,"branch",-1,data)
+	var incoming := 0
+	for segment in trail.route.segments:
+		if trail.current.segment_id in segment.successors:
+			incoming += 1
+	if incoming > 1:
+		events.append(ride_ticks,"merge",-1,data)
+
+func _progress(bike: Bike) -> String:
 	if trail:
 		trail_ticks += 1
 		if trail.route.route_id == Forest.ID:
@@ -152,7 +191,6 @@ func advance(bike: Bike) -> String:
 		checkpoint = trail.history.size()-1
 		gate = checkpoint + int(trail.done)
 		finished = trail.done or (trial and checkpoint == TRIAL_END)
-		m = trail.completed_m+trail.s
 	elif gate < layout.gate_count:
 		if m > layout.gravel_start + 2:
 			return "miss"
@@ -168,12 +206,9 @@ func advance(bike: Bike) -> String:
 			checkpoint = 4
 		if m >= layout.finish:
 			finished = true
-	if checkpoint > previous_cp or (finished and not was_finished):
-		# A finish at the same checkpoint still has its own split.
-		split_ticks.append(ride_ticks)
-		if trail and trail.route.route_id == Forest.ID:
-			var row: Dictionary = stats.rows[previous_cp]
-			last_split = PackedInt32Array([row.misses,row.windows,row.unlocks])
+	return ""
+
+func _flight_step(bike: Bike, m: float) -> void:
 	if bike.frames > 2 and bike.loads.max() == 0:
 		if _flight == 0:
 			flight_event.emit("takeoff", bike.frames, m, 0)
@@ -183,7 +218,6 @@ func advance(bike: Bike) -> String:
 			jumps += 1
 		flight_event.emit("landing", bike.frames, m, _flight)
 		_flight = 0
-	return ""
 
 func write_frame(frame: Dictionary, meters: float) -> void:
 	if trail:
